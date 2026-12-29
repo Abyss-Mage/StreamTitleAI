@@ -1,27 +1,24 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import Link from 'next/link';
 import { Send, User, Cpu, Loader, MessageSquare } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
+import { api, errorMessage, errorCode } from '@/lib/api';
+import { useModels } from '@/lib/useModels';
 
 // --- Types ---
 interface Message {
   role: 'user' | 'ai';
   text: string;
+  failed?: boolean; // an error shown in the chat, not part of the conversation
+  upgrade?: boolean;
 }
 
 interface Profile {
   id: string;
   name: string;
 }
-
-const AVAILABLE_MODELS = [
-  { id: 'openai/gpt-oss-20b:free', name: 'GPT-OSS 20B (Free)' },
-  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (Free)' },
-  { id: 'tngtech/deepseek-r1t2-chimera:free', name: 'DeepSeek R1 (Free)' },
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B (Free)' }
-];
 
 export default function CoachPage() {
   const { user } = useAuth();
@@ -33,16 +30,14 @@ export default function CoachPage() {
   
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState('');
-  const [selectedModel, setSelectedModel] = useState(AVAILABLE_MODELS[0].id);
+  const { models, selectedModel, setSelectedModel } = useModels();
   
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const fetchProfiles = async () => {
       try {
-        const token = localStorage.getItem('apiToken');
-        if (!token) return;
-        const response = await axios.get('/api/v1/profile', { headers: { Authorization: `Bearer ${token}` } });
+        const response = await api.get('/profile');
         setProfiles(response.data || []);
         if (response.data.length > 0) setSelectedProfileId(response.data[0].id);
       } catch (err) { console.error(err); }
@@ -65,25 +60,26 @@ export default function CoachPage() {
     setIsLoading(true);
 
     try {
-      const token = localStorage.getItem('apiToken');
-      const response = await axios.post('/api/v1/ai/coach', 
+      const response = await api.post('/ai/coach', 
         { 
-          messages: [...messages, userMsg],
+          messages: [...messages.filter(m => !m.failed), userMsg].slice(-20),
           profileId: selectedProfileId,
           model: selectedModel 
-        },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+        });
       setMessages(prev => [...prev, { role: 'ai', text: response.data.reply }]);
-    } catch (err: any) {
-      setMessages(prev => [...prev, { role: 'ai', text: "Error: " + (err.response?.data?.error || err.message) }]);
+    } catch (err) {
+      setMessages(prev => [...prev.slice(0, -1), { ...userMsg, failed: true }, {
+        role: 'ai', failed: true, upgrade: errorCode(err) === 'upgrade',
+        text: errorMessage(err, 'The coach did not answer. Please try again.')
+      }]);
+      setInput(prev => prev || userMsg.text); // so it can be sent again
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col max-w-5xl mx-auto animate-in fade-in duration-500">
+    <div className="h-full min-h-[28rem] flex flex-col max-w-5xl mx-auto animate-in fade-in duration-500">
       
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-4">
@@ -93,15 +89,17 @@ export default function CoachPage() {
         
         <div className="flex gap-3 w-full md:w-auto">
           <select 
-            className="flex-1 md:w-48 bg-surface border border-border rounded-lg py-2 px-3 text-sm text-slate-200 outline-none focus:border-primary cursor-pointer"
+            className="flex-1 min-w-0 md:w-48 bg-surface border border-border rounded-lg py-2 px-3 text-sm text-slate-200 outline-none focus:border-primary cursor-pointer"
+            aria-label="AI model"
             value={selectedModel} 
             onChange={(e) => setSelectedModel(e.target.value)}
           >
-            {AVAILABLE_MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
 
           <select 
-            className="flex-1 md:w-48 bg-surface border border-border rounded-lg py-2 px-3 text-sm text-slate-200 outline-none focus:border-primary cursor-pointer"
+            className="flex-1 min-w-0 md:w-48 bg-surface border border-border rounded-lg py-2 px-3 text-sm text-slate-200 outline-none focus:border-primary cursor-pointer"
+            aria-label="Creator profile"
             value={selectedProfileId} 
             onChange={(e) => setSelectedProfileId(e.target.value)}
           >
@@ -114,7 +112,7 @@ export default function CoachPage() {
       <div className="flex-1 bg-surface border border-border backdrop-blur-md rounded-2xl overflow-hidden flex flex-col shadow-xl">
         
         {/* Messages Window */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6" aria-live="polite">
           {messages.map((msg, idx) => (
             <div key={idx} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
               {/* Avatar */}
@@ -133,6 +131,7 @@ export default function CoachPage() {
                   : 'bg-primary text-white rounded-tr-sm'
               }`}>
                 <div className="whitespace-pre-wrap">{msg.text}</div>
+                {msg.upgrade && <Link href="/pricing" className="mt-2 inline-block font-bold text-primary underline">See plans</Link>}
               </div>
             </div>
           ))}
@@ -156,13 +155,16 @@ export default function CoachPage() {
         <form onSubmit={handleSend} className="p-4 bg-[var(--bg-color)] border-t border-border flex gap-3">
           <input 
             type="text"
+            aria-label="Message to the coach"
+            maxLength={4000}
             value={input} 
             onChange={(e) => setInput(e.target.value)} 
             placeholder="Ask for advice, script ideas, or channel analysis..." 
-            className="flex-1 bg-[var(--bg-input)] border border-border rounded-xl px-4 py-3 text-slate-200 outline-none focus:border-primary focus:shadow-[0_0_10px_var(--primary-glow)] transition-all"
+            className="flex-1 min-w-0 bg-[var(--bg-input)] border border-border rounded-xl px-4 py-3 text-slate-200 outline-none focus:border-primary focus:shadow-[0_0_10px_var(--primary-glow)] transition-all"
           />
           <button 
             type="submit" 
+            aria-label="Send"
             disabled={isLoading || !input.trim()}
             className="w-14 h-14 rounded-xl bg-primary hover:bg-violet-500 text-white flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >

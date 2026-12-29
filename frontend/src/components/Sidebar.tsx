@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { auth } from '@/firebase';
-import { signOut } from 'firebase/auth';
+import { useAuth } from './AuthProvider';
+import { api } from '@/lib/api';
 import { 
   Grid, Search, Clock, Settings, Zap, Coffee, 
   MessageSquare, LogOut, Sun, Moon, CreditCard, Activity,
   ChevronLeft, ChevronRight, X
 } from 'react-feather';
 import { useState, useEffect } from 'react';
-import FeedbackModal from './FeedbackModal'; // Ensure you have created this component
+import FeedbackModal from './FeedbackModal';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -20,7 +20,8 @@ interface SidebarProps {
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [theme, setTheme] = useState('dark');
+  const { setUser } = useAuth();
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark'); // only rendered in the browser, after sign-in
   
   // State
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -28,21 +29,24 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   // Load Theme
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme') || 'dark';
-    setTheme(savedTheme);
-    document.documentElement.setAttribute('data-theme', savedTheme);
-  }, []);
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   const toggleTheme = () => {
     const newTheme = theme === 'light' ? 'dark' : 'light';
     setTheme(newTheme);
     localStorage.setItem('theme', newTheme);
-    document.documentElement.setAttribute('data-theme', newTheme);
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
-    localStorage.removeItem('apiToken');
+    try {
+      await api.post('/auth/logout');
+    } catch (err) {
+      console.error(err);
+      alert('You are still signed in: the server did not answer. Please try again.');
+      return;
+    }
+    setUser(null);
     router.push('/login');
   };
 
@@ -69,7 +73,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       {/* Sidebar Container */}
       <aside className={`
         fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-[var(--bg-color)] transition-all duration-300 ease-in-out
-        ${isOpen ? 'translate-x-0' : '-translate-x-full'} 
+        ${isOpen ? 'translate-x-0' : '-translate-x-full invisible md:visible'} 
         md:translate-x-0 md:relative
         ${isCollapsed ? 'md:w-20' : 'md:w-64'}
         w-64 flex-shrink-0
@@ -83,13 +87,13 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             </h1>
           )}
           {/* Mobile Close Button */}
-          <button onClick={onClose} className="md:hidden text-slate-400 hover:text-white">
+          <button onClick={onClose} aria-label="Close menu" className="md:hidden text-slate-400 hover:text-white">
             <X size={24} />
           </button>
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex flex-col gap-2 flex-1 px-3 overflow-y-auto scrollbar-hide">
+        <nav onClick={onClose} aria-label="Main" className="flex flex-col gap-2 flex-1 px-3 overflow-y-auto scrollbar-hide">
           
           {/* Dashboard Section */}
           {!isCollapsed && <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 mt-2 px-3 animate-in fade-in">Dashboard</div>}
@@ -127,7 +131,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
         {/* Footer Actions */}
         <div className="mt-auto flex flex-col gap-2 p-3 border-t border-border">
-          <nav className="flex flex-col gap-2 mb-4">
+          <nav onClick={onClose} aria-label="Account" className="flex flex-col gap-2 mb-4">
             <Link href="/pricing" className={getLinkClass('/pricing')} title="Pricing">
               <CreditCard size={18} className="flex-shrink-0" />
               {!isCollapsed && <span>Pricing</span>}
@@ -158,6 +162,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
               onClick={toggleTheme} 
               className="flex-1 h-10 flex items-center justify-center rounded-lg border border-border bg-surface text-slate-400 hover:text-primary hover:border-primary transition-colors"
               title="Toggle Theme"
+              aria-label="Toggle theme"
             >
               {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
             </button>
@@ -165,6 +170,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
               onClick={handleSignOut}
               className="flex-1 h-10 flex items-center justify-center rounded-lg border border-border bg-surface text-slate-400 hover:text-red-400 hover:border-red-400 transition-colors"
               title="Sign Out"
+              aria-label="Sign out"
             >
               <LogOut size={18} />
             </button>
@@ -173,6 +179,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           {/* Desktop Collapse Toggle */}
           <button 
             onClick={() => setIsCollapsed(!isCollapsed)}
+            aria-label={isCollapsed ? 'Expand menu' : 'Collapse menu'}
             className="hidden md:flex w-full h-8 items-center justify-center text-slate-500 hover:text-primary hover:bg-white/5 rounded-lg mt-2 transition-colors"
           >
             {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}

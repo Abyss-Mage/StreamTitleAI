@@ -1,15 +1,14 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
-import Script from 'next/script';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { 
-  User, Loader, AlertCircle, Save, 
-  Edit3, Volume2, Slash, Link, CheckCircle,
+  Loader, AlertCircle, Save, 
+  Edit3, Volume2, Slash, Link, CheckCircle, Image as ImageIcon,
   Youtube, Twitch, Check, X, Plus, Trash
 } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
+import { api, errorMessage } from '@/lib/api';
 
 // --- Types ---
 interface Profile {
@@ -22,21 +21,27 @@ interface Profile {
   logoUrl: string;
 }
 
+type Connections = Partial<Record<string, { connected: boolean; channelName: string | null }>>;
+
+const PLATFORMS = [
+  { id: 'youtube', name: 'YouTube', icon: Youtube, color: 'bg-red-500/10 text-red-500' },
+  { id: 'twitch', name: 'Twitch', icon: Twitch, color: 'bg-purple-500/10 text-purple-500' },
+];
+type Platform = (typeof PLATFORMS)[number];
+
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
-  const [connections, setConnections] = useState<any>(null);
-  
-  const [googleClient, setGoogleClient] = useState<any>(null);
-  const YOUTUBE_CLIENT_ID = process.env.NEXT_PUBLIC_YOUTUBE_CLIENT_ID; 
+  const [loadError, setLoadError] = useState('');
+  const [connections, setConnections] = useState<Connections>({});
+  const [busy, setBusy] = useState<string | null>(null); // the platform being connected or disconnected
 
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const twitchProcessing = useRef(false); // Lock for Strict Mode
+  const callbackHandled = useRef(false); // Lock for Strict Mode
 
   const currentProfile = profiles.find(p => p.id === selectedProfileId) || null;
 
@@ -45,18 +50,12 @@ export default function SettingsPage() {
     const loadData = async () => {
       if (!user) return;
       try {
-        const token = localStorage.getItem('apiToken');
-        const [profRes, connRes] = await Promise.all([
-          axios.get('/api/v1/profile', { headers: { Authorization: `Bearer ${token}` } }),
-          axios.get('/api/v1/youtube/connections', { headers: { Authorization: `Bearer ${token}` } })
-        ]);
-        
-        const fetchedProfiles = profRes.data || [];
-        setProfiles(fetchedProfiles);
-        if (fetchedProfiles.length > 0) setSelectedProfileId(fetchedProfiles[0].id);
-        setConnections(connRes.data);
+        const [profRes, connRes] = await Promise.all([api.get('/profile'), api.get('/youtube/connections')]);
+        setProfiles(profRes.data);
+        if (profRes.data.length > 0) setSelectedProfileId(profRes.data[0].id);
+        setConnections(prev => ({ ...connRes.data, ...prev }));
       } catch (err) {
-        console.error(err);
+        setLoadError(errorMessage(err, 'Could not load your settings. Please refresh the page.'));
       } finally {
         setLoading(false);
       }
@@ -64,96 +63,73 @@ export default function SettingsPage() {
     loadData();
   }, [user]);
 
-  // --- 2. Handle Twitch Callback ---
+  // --- 2. Coming back from Google or Twitch ---
+  // state is "<platform>:<signature>". The server checks that this user started the connection.
   useEffect(() => {
     const code = searchParams.get('code');
     const state = searchParams.get('state');
+    const denied = searchParams.get('error');
+    if (!user || (!code && !denied) || callbackHandled.current) return;
+    callbackHandled.current = true; // Prevent double-execution
 
-    if (code && state === 'twitch_connect' && !twitchProcessing.current) {
-      twitchProcessing.current = true; // Prevent double-execution
-      
-      const connectTwitch = async () => {
-        // Clean URL immediately
-        window.history.replaceState(null, '', '/settings');
-        setMessage(null);
-        
-        try {
-          const token = localStorage.getItem('apiToken');
-          const response = await axios.post('/api/v1/auth/connect/twitch', 
-            { code },
-            { headers: { Authorization: `Bearer ${token}` } }
-          );
-          
-          setConnections((prev: any) => ({
-            ...prev,
-            twitch: { connected: true, channelName: response.data.channelName }
-          }));
-          setMessage({ type: 'success', text: "Twitch connected successfully!" });
-        } catch (err: any) {
-          console.error("Twitch Error:", err.response?.data || err.message);
-          setMessage({ type: 'error', text: "Twitch connection failed. Please try again." });
-          twitchProcessing.current = false; // Unlock on error to allow retry
-        }
-      };
-      connectTwitch();
-    }
-  }, [searchParams]);
+    const finishConnection = async () => {
+      // Clean URL immediately
+      window.history.replaceState(null, '', '/settings');
+      const platform = PLATFORMS.find(p => state?.startsWith(`${p.id}:`));
+      if (!platform || denied) {
+        setMessage({ type: 'error', text: 'The account was not connected.' });
+        return;
+      }
+      setBusy(platform.id);
+      try {
+        const { data } = await api.post(`/auth/connect/${platform.id}`, { code, state });
+        setConnections(prev => ({ ...prev, [platform.id]: { connected: true, channelName: data.channelName } }));
+        setMessage({ type: 'success', text: `${platform.name} connected successfully!` });
+      } catch (err) {
+        setMessage({ type: 'error', text: errorMessage(err, `${platform.name} connection failed. Please try again.`) });
+      } finally {
+        setBusy(null);
+      }
+    };
+    finishConnection();
+  }, [searchParams, user]);
 
-  // --- 3. Twitch Redirect Action ---
-  const handleTwitchRedirect = () => {
-    const clientId = process.env.NEXT_PUBLIC_TWITCH_CLIENT_ID;
-    // Dynamically get current origin (e.g. http://localhost:80 or https://myapp.com)
-    const redirectUri = encodeURIComponent(`${window.location.origin}/settings`); 
-    const scope = encodeURIComponent('user:read:email channel:read:subscriptions');
-    const state = 'twitch_connect';
-
-    if (!clientId) {
-      alert("Twitch Client ID is missing in .env.local");
-      return;
-    }
-
-    const url = `https://id.twitch.tv/oauth2/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&state=${state}`;
-    window.location.href = url;
-  };
-
-  // --- 4. Google Logic ---
-  const initGoogleClient = () => {
-    if (window.google && YOUTUBE_CLIENT_ID) {
-      const client = window.google.accounts.oauth2.initCodeClient({
-        client_id: YOUTUBE_CLIENT_ID,
-        scope: [
-          'https://www.googleapis.com/auth/youtube.force-ssl',
-          'https://www.googleapis.com/auth/yt-analytics.readonly',
-          'https://www.googleapis.com/auth/userinfo.email',
-          'https://www.googleapis.com/auth/userinfo.profile'
-        ].join(' '),
-        callback: (response: any) => handleYouTubeCode(response.code),
-      });
-      setGoogleClient(client);
-    }
-  };
-
-  const handleYouTubeCode = async (code: string) => {
+  // --- 3. Connect and disconnect ---
+  const handleConnect = async (platform: Platform) => {
+    setBusy(platform.id);
     setMessage(null);
     try {
-      const token = localStorage.getItem('apiToken');
-      const response = await axios.post('/api/v1/auth/connect/youtube', 
-        { code },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setConnections((prev: any) => ({
-        ...prev,
-        youtube: { connected: true, channelName: response.data.channelName }
-      }));
-      setMessage({ type: 'success', text: "YouTube connected successfully!" });
+      const { data } = await api.post(`/auth/connect/${platform.id}/start`);
+      window.location.href = data.url;
     } catch (err) {
-      setMessage({ type: 'error', text: "Failed to connect YouTube." });
+      setMessage({ type: 'error', text: errorMessage(err, `Could not reach ${platform.name}. Please try again.`) });
+      setBusy(null);
     }
   };
 
-  const connectYouTube = () => {
-    if (googleClient) googleClient.requestCode();
-    else alert("Google Client not ready. Try refreshing.");
+  const handleDisconnect = async (platform: Platform) => {
+    if (!confirm(`Disconnect ${platform.name}?`)) return;
+    setBusy(platform.id);
+    setMessage(null);
+    try {
+      await api.delete(`/auth/connect/${platform.id}`);
+      setConnections(prev => ({ ...prev, [platform.id]: { connected: false, channelName: null } }));
+      setMessage({ type: 'success', text: `${platform.name} disconnected.` });
+    } catch (err) {
+      setMessage({ type: 'error', text: errorMessage(err, `Could not disconnect ${platform.name}. Please try again.`) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSignOutEverywhere = async () => {
+    if (!confirm('Sign out on all devices, including this one?')) return;
+    try {
+      await api.post('/auth/logout-all');
+      setUser(null);
+    } catch (err) {
+      setMessage({ type: 'error', text: errorMessage(err, 'Could not sign out. Please try again.') });
+    }
   };
 
   // --- CRUD Handlers ---
@@ -163,13 +139,10 @@ export default function SettingsPage() {
     setIsSaving(true);
     setMessage(null);
     try {
-      const token = localStorage.getItem('apiToken');
-      await axios.put(`/api/v1/profile/${currentProfile.id}`, currentProfile, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.put(`/profile/${currentProfile.id}`, currentProfile);
       setMessage({ type: 'success', text: "Profile saved!" });
     } catch (err) {
-      setMessage({ type: 'error', text: "Save failed." });
+      setMessage({ type: 'error', text: errorMessage(err, 'Save failed. Please try again.') });
     } finally {
       setIsSaving(false);
     }
@@ -180,15 +153,12 @@ export default function SettingsPage() {
     if (!name) return;
     setIsSaving(true);
     try {
-      const token = localStorage.getItem('apiToken');
-      const res = await axios.post('/api/v1/profile', { name }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.post('/profile', { name });
       setProfiles([...profiles, res.data]);
       setSelectedProfileId(res.data.id);
       setMessage({ type: 'success', text: "Profile created." });
     } catch (err) {
-      setMessage({ type: 'error', text: "Creation failed." });
+      setMessage({ type: 'error', text: errorMessage(err, 'Could not create the profile. Please try again.') });
     } finally {
       setIsSaving(false);
     }
@@ -198,79 +168,67 @@ export default function SettingsPage() {
     if (!currentProfile || !confirm("Delete this profile?")) return;
     setIsSaving(true);
     try {
-      const token = localStorage.getItem('apiToken');
-      await axios.delete(`/api/v1/profile/${currentProfile.id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.delete(`/profile/${currentProfile.id}`);
       const remaining = profiles.filter(p => p.id !== currentProfile.id);
       setProfiles(remaining);
       setSelectedProfileId(remaining[0]?.id || null);
       setMessage({ type: 'success', text: "Profile deleted." });
     } catch (err) {
-      setMessage({ type: 'error', text: "Delete failed." });
+      setMessage({ type: 'error', text: errorMessage(err, 'Could not delete the profile. Please try again.') });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const updateField = (field: keyof Profile, value: any) => {
+  const updateField = (field: keyof Profile, value: string | string[]) => {
     if (!selectedProfileId) return;
     setProfiles(profiles.map(p => p.id === selectedProfileId ? { ...p, [field]: value } : p));
   };
 
   if (loading) return <div className="p-8 text-center text-slate-400">Loading settings...</div>;
+  if (loadError) return <div role="alert" className="p-8 text-center text-red-400">{loadError}</div>;
 
   return (
     <div className="max-w-3xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
-      <Script 
-        src="https://accounts.google.com/gsi/client" 
-        strategy="lazyOnload" 
-        onLoad={initGoogleClient}
-      />
+      {message && (
+        <div role="alert" className={`p-3 rounded-lg flex items-center gap-2 text-sm ${message.type === 'success' ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'}`}>
+          {message.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
+          {message.text}
+        </div>
+      )}
 
       {/* Connections Card */}
       <div className="bg-surface border border-border backdrop-blur-md rounded-2xl p-6 shadow-xl">
         <h2 className="text-xl font-bold text-slate-100 mb-4 flex items-center gap-2"><Link size={20} /> Connections</h2>
         <div className="space-y-3">
-          {/* YouTube */}
-          <div className="flex items-center justify-between bg-[var(--bg-input)] p-4 rounded-xl border border-border">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-red-500/10 text-red-500"><Youtube size={20} /></div>
-              <div>
-                <strong className="block text-slate-200">YouTube</strong>
-                {connections?.youtube?.connected ? (
-                  <span className="text-xs text-green-400 flex items-center gap-1"><Check size={12} /> Connected as {connections.youtube.channelName}</span>
-                ) : (
-                  <span className="text-xs text-slate-500 flex items-center gap-1"><X size={12} /> Disconnected</span>
-                )}
+          {PLATFORMS.map((platform) => {
+            const connection = connections[platform.id];
+            return (
+              <div key={platform.id} className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-input)] p-4 rounded-xl border border-border">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`p-2 rounded-lg ${platform.color}`}><platform.icon size={20} /></div>
+                  <div className="min-w-0">
+                    <strong className="block text-slate-200">{platform.name}</strong>
+                    {connection?.connected ? (
+                      <span className="text-xs text-green-400 flex items-center gap-1"><Check size={12} /> Connected as {connection.channelName}</span>
+                    ) : (
+                      <span className="text-xs text-slate-500 flex items-center gap-1"><X size={12} /> Disconnected</span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  {connection?.connected && (
+                    <button onClick={() => handleDisconnect(platform)} disabled={!!busy} className="px-4 py-2 border border-border hover:border-red-500 text-slate-300 text-sm font-bold rounded-lg transition-colors disabled:opacity-50">
+                      Disconnect
+                    </button>
+                  )}
+                  <button onClick={() => handleConnect(platform)} disabled={!!busy} className="px-4 py-2 bg-primary hover:bg-violet-500 text-white text-sm font-bold rounded-lg transition-colors disabled:opacity-50">
+                    {busy === platform.id ? 'Please wait...' : connection?.connected ? 'Reconnect' : 'Connect'}
+                  </button>
+                </div>
               </div>
-            </div>
-            {!connections?.youtube?.connected && (
-              <button onClick={connectYouTube} className="px-4 py-2 bg-primary hover:bg-violet-500 text-white text-sm font-bold rounded-lg transition-colors">
-                Connect
-              </button>
-            )}
-          </div>
-          
-          {/* Twitch */}
-          <div className="flex items-center justify-between bg-[var(--bg-input)] p-4 rounded-xl border border-border">
-             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-purple-500/10 text-purple-500"><Twitch size={20} /></div>
-              <div>
-                <strong className="block text-slate-200">Twitch</strong>
-                {connections?.twitch?.connected ? (
-                  <span className="text-xs text-green-400 flex items-center gap-1"><Check size={12} /> Connected as {connections.twitch.channelName}</span>
-                ) : (
-                  <span className="text-xs text-slate-500 flex items-center gap-1"><X size={12} /> Disconnected</span>
-                )}
-              </div>
-            </div>
-            {!connections?.twitch?.connected && (
-              <button onClick={handleTwitchRedirect} className="px-4 py-2 bg-primary hover:bg-violet-500 text-white text-sm font-bold rounded-lg transition-colors">
-                Connect
-              </button>
-            )}
-          </div>
+            );
+          })}
         </div>
       </div>
 
@@ -279,14 +237,15 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-bold text-slate-100 flex items-center gap-2"><Edit3 size={20} /> Creator Profiles</h2>
           <div className="flex gap-2">
-             <button onClick={handleCreate} className="p-2 bg-surface border border-border hover:border-primary hover:text-primary rounded-lg transition-colors" title="New Profile"><Plus size={18} /></button>
-             <button onClick={handleDelete} disabled={!currentProfile} className="p-2 bg-surface border border-border hover:border-red-500 hover:text-red-500 rounded-lg transition-colors disabled:opacity-50" title="Delete Profile"><Trash size={18} /></button>
+             <button onClick={handleCreate} className="p-2 bg-surface border border-border hover:border-primary hover:text-primary rounded-lg transition-colors" title="New Profile" aria-label="New profile"><Plus size={18} /></button>
+             <button onClick={handleDelete} disabled={!currentProfile} className="p-2 bg-surface border border-border hover:border-red-500 hover:text-red-500 rounded-lg transition-colors disabled:opacity-50" title="Delete Profile" aria-label="Delete profile"><Trash size={18} /></button>
           </div>
         </div>
 
         <div className="mb-8">
           <select 
             className="w-full bg-[var(--bg-input)] border border-border rounded-xl p-3 text-slate-200 outline-none focus:border-primary cursor-pointer"
+            aria-label="Creator profile"
             value={selectedProfileId || ''}
             onChange={(e) => setSelectedProfileId(e.target.value)}
           >
@@ -298,19 +257,25 @@ export default function SettingsPage() {
           <form onSubmit={handleSave} className="space-y-6">
              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                <div className="space-y-2">
-                 <label className="text-xs font-bold text-slate-500 uppercase">Profile Name</label>
-                 <input type="text" value={currentProfile.name} onChange={e => updateField('name', e.target.value)} className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary" />
+                 <label htmlFor="profile-name" className="text-xs font-bold text-slate-500 uppercase">Profile Name</label>
+                 <input id="profile-name" required type="text" value={currentProfile.name} onChange={e => updateField('name', e.target.value)} className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary" />
                </div>
                <div className="space-y-2">
-                 <label className="text-xs font-bold text-slate-500 uppercase">Tone</label>
-                 <input type="text" value={currentProfile.tone} onChange={e => updateField('tone', e.target.value)} placeholder="e.g. Funny, chaotic" className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary" />
+                 <label htmlFor="profile-tone" className="text-xs font-bold text-slate-500 uppercase">Tone</label>
+                 <input id="profile-tone" type="text" value={currentProfile.tone} onChange={e => updateField('tone', e.target.value)} placeholder="e.g. Funny, chaotic" className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary" />
                </div>
              </div>
 
              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><Volume2 size={14}/> Voice Guidelines</label>
+                <label htmlFor="profile-logoUrl" className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><ImageIcon size={14}/> Logo Address</label>
+                <input id="profile-logoUrl" type="url" value={currentProfile.logoUrl} onChange={e => updateField('logoUrl', e.target.value)} placeholder="https://..." className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary" />
+             </div>
+
+             <div className="space-y-2">
+                <label htmlFor="profile-voiceGuidelines" className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><Volume2 size={14}/> Voice Guidelines</label>
                 <textarea 
                   rows={3} 
+                  id="profile-voiceGuidelines"
                   value={currentProfile.voiceGuidelines} 
                   onChange={e => updateField('voiceGuidelines', e.target.value)}
                   className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary resize-none"
@@ -319,19 +284,21 @@ export default function SettingsPage() {
 
              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><Slash size={14}/> Banned Words</label>
+                  <label htmlFor="profile-bannedWords" className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><Slash size={14}/> Banned Words</label>
                   <textarea 
                     rows={4} 
-                    value={currentProfile.bannedWords.join('\n')} 
+                    id="profile-bannedWords"
+                  value={currentProfile.bannedWords.join('\n')} 
                     onChange={e => updateField('bannedWords', e.target.value.split('\n'))}
                     className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary resize-none"
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><Link size={14}/> Default Links</label>
+                  <label htmlFor="profile-defaultCTAs" className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2"><Link size={14}/> Default Links</label>
                   <textarea 
                     rows={4} 
-                    value={currentProfile.defaultCTAs.join('\n')} 
+                    id="profile-defaultCTAs"
+                  value={currentProfile.defaultCTAs.join('\n')} 
                     onChange={e => updateField('defaultCTAs', e.target.value.split('\n'))}
                     className="w-full bg-[var(--bg-input)] border border-border rounded-lg p-3 text-slate-200 outline-none focus:border-primary resize-none"
                   />
@@ -339,12 +306,6 @@ export default function SettingsPage() {
              </div>
 
              <div className="pt-4 border-t border-border">
-                {message && (
-                  <div className={`mb-4 p-3 rounded-lg flex items-center gap-2 text-sm ${message.type === 'success' ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'}`}>
-                    {message.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
-                    {message.text}
-                  </div>
-                )}
                 <button type="submit" disabled={isSaving} className="w-full bg-primary hover:bg-violet-500 text-white font-bold py-3 rounded-xl transition-all disabled:opacity-50 flex items-center justify-center gap-2">
                   {isSaving ? <Loader size={18} className="animate-spin" /> : <><Save size={18} /> Save Changes</>}
                 </button>
@@ -353,6 +314,17 @@ export default function SettingsPage() {
         ) : (
           <div className="text-center py-10 text-slate-500">Create a profile to get started.</div>
         )}
+      </div>
+
+      {/* Account */}
+      <div className="bg-surface border border-border backdrop-blur-md rounded-2xl p-6 shadow-xl flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-slate-100">Account</h2>
+          <p className="text-sm text-slate-400 truncate">{user?.email}</p>
+        </div>
+        <button onClick={handleSignOutEverywhere} className="px-4 py-2 border border-border hover:border-red-500 text-slate-300 text-sm font-bold rounded-lg transition-colors">
+          Sign out on all devices
+        </button>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import axios from 'axios';
+import { api, errorMessage } from '@/lib/api';
 import { Search, Loader, AlertCircle, TrendingUp, HelpCircle, Tag, Video } from 'react-feather';
 
 interface KeywordResult {
@@ -11,8 +11,8 @@ interface KeywordResult {
   videoIdeas: { title: string; keywordFocus: string }[];
 }
 
-export default function KeywordsTab() {
-  const [topic, setTopic] = useState('');
+export default function KeywordsTab({ initialTopic = '' }: { initialTopic?: string }) {
+  const [topic, setTopic] = useState(initialTopic);
   const [results, setResults] = useState<KeywordResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,16 +21,13 @@ export default function KeywordsTab() {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
-    const token = localStorage.getItem('apiToken');
 
     try {
-      const response = await axios.post('/api/v1/ai/discover/keywords', 
-        { topic },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.post('/ai/discover/keywords', 
+        { topic });
       setResults(response.data);
     } catch (err) {
-      setError("Failed to analyze keywords.");
+      setError(errorMessage(err, 'Failed to analyze keywords. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -40,11 +37,13 @@ export default function KeywordsTab() {
     <div className="space-y-6 animate-in fade-in duration-500">
       <p className="text-slate-400">Analyze user intent and find low-competition keywords.</p>
 
-      <form onSubmit={handleSubmit} className="flex gap-4">
+      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
           <input
             type="text"
+            aria-label="Topic"
+            maxLength={200}
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Enter a topic..."
@@ -52,10 +51,16 @@ export default function KeywordsTab() {
             className="w-full bg-[var(--bg-input)] border border-border rounded-xl py-3 pl-12 pr-4 text-slate-100 outline-none focus:border-primary focus:shadow-[0_0_15px_var(--primary-glow)] transition-all"
           />
         </div>
-        <button type="submit" disabled={isLoading} className="px-6 bg-primary hover:bg-violet-500 text-white font-bold rounded-xl flex items-center gap-2 disabled:opacity-50">
+        <button type="submit" disabled={isLoading} className="px-6 py-3 justify-center bg-primary hover:bg-violet-500 text-white font-bold rounded-xl flex items-center gap-2 disabled:opacity-50">
           {isLoading ? <Loader className="animate-spin" size={20} /> : <Search size={20} />} Analyze
         </button>
       </form>
+
+      {error && (
+        <div role="alert" className="p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl flex items-center gap-2">
+          <AlertCircle size={20} className="flex-shrink-0" /> {error}
+        </div>
+      )}
 
       {results && (
         <div className="grid md:grid-cols-2 gap-6">
@@ -97,7 +102,7 @@ export default function KeywordsTab() {
             <div className="space-y-4">
               {results.videoIdeas.map((idea, i) => (
                 <div key={i} className="p-4 bg-[var(--bg-input)] border border-border rounded-lg">
-                  <p className="font-bold text-slate-200 mb-2">"{idea.title}"</p>
+                  <p className="font-bold text-slate-200 mb-2">&quot;{idea.title}&quot;</p>
                   <div className="flex items-center gap-2 text-xs text-slate-400 bg-black/20 px-2 py-1 rounded w-fit">
                     <span className="font-bold text-primary">Target:</span> {idea.keywordFocus}
                   </div>
