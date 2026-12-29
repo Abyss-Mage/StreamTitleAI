@@ -4,13 +4,18 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import type { HistoryItem } from '@/types';
-import { Clock, Youtube, Monitor, AlertTriangle } from 'react-feather';
+import Link from 'next/link';
+import Arrive from '@/components/ui/Arrive';
+import { Confirm } from '@/components/ui/Dialog';
+import Empty from '@/components/ui/Empty';
+import Notice from '@/components/ui/Notice';
 
 export default function HistoryPage() {
   const router = useRouter();
   const [error, setError] = useState('');
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [asksToClear, setAsksToClear] = useState(false);
 
   useEffect(() => {
     const fetchHistory = async () => {
@@ -33,57 +38,45 @@ export default function HistoryPage() {
   };
 
   const clearAll = async () => {
-    if (!confirm("Clear all history?")) return;
-    setError('');
-    try {
-      await api.delete('/history');
-      setHistory([]);
-    } catch (err) {
-      console.error(err);
-      setError('Could not clear your history. Please try again.');
-    }
+    await api.delete('/history');
+    setHistory([]);
   };
 
   return (
-    <div className="max-w-4xl mx-auto animate-in fade-in duration-500">
-      <div className="flex items-center justify-between mb-8">
-        <h1 className="text-3xl font-bold text-slate-100 flex items-center gap-3"><Clock className="text-violet-400" /> History</h1>
-        {history.length > 0 && (
-          <button onClick={clearAll} className="px-4 py-2 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white rounded-lg transition-colors text-sm font-bold">
-            Clear All
-          </button>
-        )}
+    <div className="space-y-9 pb-10">
+      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-4">
+        <h1 className="title">History</h1>
+        {history.length > 0 && <button type="button" onClick={() => setAsksToClear(true)} className="btn btn-bad">Clear all</button>}
       </div>
 
-      {error && <p role="alert" className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400">{error}</p>}
+      {error && <Notice>{error}</Notice>}
 
       {loading ? (
-        <div className="text-center text-slate-500 py-20">Loading history...</div>
+        <div role="status" aria-label="Loading your history" className="space-y-3">{[1, 2, 3].map(i => <div key={i} className="skeleton h-20" />)}</div>
       ) : history.length === 0 ? !error && (
-        <div className="text-center py-20 bg-surface border border-border rounded-2xl">
-          <AlertTriangle size={40} className="mx-auto text-slate-600 mb-4" />
-          <h3 className="text-xl font-bold text-slate-300">No History Found</h3>
-          <p className="text-slate-500">Your generated content will appear here.</p>
-        </div>
+        <Empty title="Nothing here yet">
+          <p>Everything you generate is saved here, so you can open and copy it again.</p>
+          <Link href="/generator" className="btn">Write your first video</Link>
+        </Empty>
       ) : (
-        <div className="grid gap-4">
+        <Arrive className="divide-y divide-line border-y border-line">
           {history.map(item => (
-            <button key={item.id} onClick={() => openItem(item)} className="w-full text-left bg-surface border border-border p-5 rounded-xl hover:border-primary/50 transition-colors">
-              <div className="flex justify-between items-start gap-4">
-                <div className="min-w-0">
-                  <h2 className="font-bold text-slate-200 text-lg mb-1">{item.game || 'Unknown Game'}</h2>
-                  <div className="flex items-center gap-2 text-sm text-slate-400">
-                    {item.preferences?.platform && item.preferences.platform !== 'YouTube' ? <Monitor size={14} className="flex-shrink-0" /> : <Youtube size={14} className="flex-shrink-0" />}
-                    <span className="truncate">{item.platformTitle}</span>
-                  </div>
-                </div>
-                <span className="text-xs font-mono text-slate-500 bg-black/20 px-2 py-1 rounded">
-                  {new Date(item.createdAt).toLocaleDateString()}
-                </span>
-              </div>
+            <button key={item.id} type="button" onClick={() => openItem(item)} className="group grid w-full gap-x-6 gap-y-1 py-4 text-left sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_90px_100px] sm:items-baseline">
+              <span className="truncate font-display text-lg font-medium underline-offset-4 group-hover:underline">{item.game || 'Unknown game'}</span>
+              <span className="line-clamp-2 text-ink-soft [overflow-wrap:anywhere]">{item.platformTitle}</span>
+              <span className="flex gap-4 text-muted sm:contents"><span>{item.preferences?.platform || 'YouTube'}</span>
+              <span className="tabular-nums sm:text-right">{new Date(item.createdAt).toLocaleDateString()}</span></span>
             </button>
           ))}
-        </div>
+        </Arrive>
+      )}
+
+      {asksToClear && (
+        <Confirm onClose={() => setAsksToClear(false)} question={{
+          title: 'Clear your history?', action: 'Clear all', run: clearAll,
+          text: `${history.length === 1 ? 'Your saved result is' : `All ${history.length} saved results are`} deleted. This cannot be undone.`,
+          failed: 'Your history was not cleared. Please try again.',
+        }} />
       )}
     </div>
   );

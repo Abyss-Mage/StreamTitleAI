@@ -1,15 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { Menu } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
 import Sidebar from '@/components/Sidebar';
-import { Menu } from 'react-feather';
+import Mark from '@/components/ui/Mark';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const pathname = usePathname();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setIsMenuOpen(false), []);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -20,39 +24,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (loading || !user) return null;
 
   return (
-    <div className="flex min-h-screen w-full bg-[var(--bg-color)]">
-      
-      {/* Sidebar (Controls its own responsive visibility via props) */}
-      <Sidebar 
-        isOpen={isMobileMenuOpen} 
-        onClose={() => setIsMobileMenuOpen(false)} 
-      />
+    <div className="flex h-dvh w-full">
+      <Sidebar isOpen={isMenuOpen} onClose={closeMenu} />
 
-      <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden">
-        
-        {/* Mobile Header */}
-        <header className="md:hidden flex items-center justify-between p-4 border-b border-border bg-surface/50 backdrop-blur-md sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            <button 
-              onClick={() => setIsMobileMenuOpen(true)}
-              aria-label="Open menu"
-              aria-expanded={isMobileMenuOpen}
-              className="p-2 rounded-lg hover:bg-white/10 text-slate-300"
-            >
-              <Menu size={24} />
-            </button>
-            <span className="font-bold text-lg text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">
-              StreamTitle.AI
-            </span>
-          </div>
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center text-xs font-bold text-white">
-            {user.email?.[0].toUpperCase()}
-          </div>
+      <div inert={isMenuOpen} className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center justify-between border-b border-line px-4 py-2 md:hidden">
+          <Link href="/home" className="flex items-center gap-2.5 font-display text-xl font-medium lowercase tracking-tight"><Mark />StreamTitle.AI</Link>
+          <button type="button" onClick={() => setIsMenuOpen(true)} aria-label="Open menu" aria-expanded={isMenuOpen} className="btn btn-icon"><Menu size={18} /></button>
         </header>
 
-        {/* Main Content */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 scroll-smooth">
-          {children}
+        {/* A new page starts at the top */}
+        <main key={pathname} className="flex-1 overflow-y-auto px-4 py-6 md:px-8 md:py-9">
+          <div className="mx-auto h-full max-w-[1120px]">{children}</div>
         </main>
       </div>
     </div>

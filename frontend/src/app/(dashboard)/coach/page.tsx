@@ -2,12 +2,12 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Send, User, Cpu, Loader, MessageSquare } from 'react-feather';
+import { Send } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
 import { api, errorMessage, errorCode } from '@/lib/api';
 import { useModels } from '@/lib/useModels';
+import { gsap, reducedMotion, useGSAP } from '@/lib/motion';
 
-// --- Types ---
 interface Message {
   role: 'user' | 'ai';
   text: string;
@@ -23,7 +23,7 @@ interface Profile {
 export default function CoachPage() {
   const { user } = useAuth();
   const [messages, setMessages] = useState<Message[]>([
-    { role: 'ai', text: "Hello! I'm your AI Coach. Select a profile and model above, then ask me anything about your content strategy!" }
+    { role: 'ai', text: "Ask me anything about your channel: what to make next, how to open a video, or why one did not work." }
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -45,10 +45,16 @@ export default function CoachPage() {
     if (user) fetchProfiles();
   }, [user]);
 
-  // Auto-scroll
+  const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chatEndRef.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [messages, isLoading]);
+  // The newest message comes in from the side of the one who wrote it
+  useGSAP(() => {
+    if (messages.length < 2 || reducedMotion()) return;
+    const newest = log.current!.querySelector('[data-message]:nth-last-child(1 of [data-message])');
+    gsap.from(newest, { x: messages.at(-1)!.role === 'user' ? 24 : -24, opacity: 0, duration: 0.3, clearProps: 'transform,opacity' });
+  }, [messages.length]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,100 +85,35 @@ export default function CoachPage() {
   };
 
   return (
-    <div className="h-full min-h-[28rem] flex flex-col max-w-5xl mx-auto animate-in fade-in duration-500">
-      
-      {/* Header & Controls */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-4">
-        <h2 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-          <MessageSquare className="text-violet-400" /> AI Coach
-        </h2>
-        
-        <div className="flex gap-3 w-full md:w-auto">
-          <select 
-            className="flex-1 min-w-0 md:w-48 bg-surface border border-border rounded-lg py-2 px-3 text-sm text-slate-200 outline-none focus:border-primary cursor-pointer"
-            aria-label="AI model"
-            value={selectedModel} 
-            onChange={(e) => setSelectedModel(e.target.value)}
-          >
+    <div className="flex h-full min-h-[26rem] flex-col">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <h1 className="title">AI Coach</h1>
+        <div className="flex w-full gap-3 sm:w-auto">
+          <select aria-label="AI model" value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className="field flex-1 sm:w-52">
             {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
-
-          <select 
-            className="flex-1 min-w-0 md:w-48 bg-surface border border-border rounded-lg py-2 px-3 text-sm text-slate-200 outline-none focus:border-primary cursor-pointer"
-            aria-label="Creator profile"
-            value={selectedProfileId} 
-            onChange={(e) => setSelectedProfileId(e.target.value)}
-          >
-            {profiles.length === 0 ? <option>No Profiles</option> : profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <select aria-label="Creator profile" value={selectedProfileId} onChange={(e) => setSelectedProfileId(e.target.value)} className="field flex-1 sm:w-52">
+            {profiles.length === 0 ? <option value="">No profile yet</option> : profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
       </div>
 
-      {/* Chat Container */}
-      <div className="flex-1 bg-surface border border-border backdrop-blur-md rounded-2xl overflow-hidden flex flex-col shadow-xl">
-        
-        {/* Messages Window */}
-        <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6" aria-live="polite">
-          {messages.map((msg, idx) => (
-            <div key={idx} className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
-              {/* Avatar */}
-              <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-lg ${
-                msg.role === 'ai' 
-                  ? 'bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white' 
-                  : 'bg-surface border border-border text-slate-400'
-              }`}>
-                {msg.role === 'ai' ? <Cpu size={20} /> : <User size={20} />}
-              </div>
-              
-              {/* Bubble */}
-              <div className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed shadow-md ${
-                msg.role === 'ai' 
-                  ? 'bg-[var(--bg-input)] border border-border text-slate-200 rounded-tl-sm' 
-                  : 'bg-primary text-white rounded-tr-sm'
-              }`}>
-                <div className="whitespace-pre-wrap">{msg.text}</div>
-                {msg.upgrade && <Link href="/pricing" className="mt-2 inline-block font-bold text-primary underline">See plans</Link>}
-              </div>
-            </div>
-          ))}
-
-          {isLoading && (
-            <div className="flex gap-4">
-               <div className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white flex items-center justify-center flex-shrink-0">
-                  <Cpu size={20} />
-               </div>
-               <div className="bg-[var(--bg-input)] border border-border p-4 rounded-2xl rounded-tl-sm flex items-center gap-2">
-                 <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay: '0ms'}}></span>
-                 <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay: '150ms'}}></span>
-                 <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay: '300ms'}}></span>
-               </div>
-            </div>
-          )}
-          <div ref={chatEndRef} />
-        </div>
-
-        {/* Input Area */}
-        <form onSubmit={handleSend} className="p-4 bg-[var(--bg-color)] border-t border-border flex gap-3">
-          <input 
-            type="text"
-            aria-label="Message to the coach"
-            maxLength={4000}
-            value={input} 
-            onChange={(e) => setInput(e.target.value)} 
-            placeholder="Ask for advice, script ideas, or channel analysis..." 
-            className="flex-1 min-w-0 bg-[var(--bg-input)] border border-border rounded-xl px-4 py-3 text-slate-200 outline-none focus:border-primary focus:shadow-[0_0_10px_var(--primary-glow)] transition-all"
-          />
-          <button 
-            type="submit" 
-            aria-label="Send"
-            disabled={isLoading || !input.trim()}
-            className="w-14 h-14 rounded-xl bg-primary hover:bg-violet-500 text-white flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isLoading ? <Loader size={20} className="animate-spin" /> : <Send size={20} />}
-          </button>
-        </form>
-
+      <div ref={log} role="log" aria-label="Conversation" tabIndex={0} className="min-h-0 flex-1 space-y-5 overflow-y-auto overflow-x-clip border-t border-line py-6">
+        {messages.map((msg, idx) => (
+          <div key={idx} data-message className={msg.role === 'user' ? 'ml-auto w-fit max-w-[85%] rounded-2xl bg-accent px-4 py-3 text-accent-ink sm:max-w-[60ch]' : `max-w-[68ch] ${msg.failed ? 'text-bad' : ''}`}>
+            <span className="sr-only">{msg.role === 'user' ? 'You: ' : 'Coach: '}</span>
+            <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{msg.text}</span>
+            {msg.upgrade && <> <Link href="/pricing" className="link">See plans</Link></>}
+          </div>
+        ))}
+        {isLoading && <p className="animate-pulse text-muted">The coach is writing</p>}
+        <div ref={chatEndRef} />
       </div>
+
+      <form onSubmit={handleSend} className="flex gap-3 pb-1 pt-3">
+        <input type="text" aria-label="Message to the coach" maxLength={4000} value={input} onChange={(e) => setInput(e.target.value)} placeholder="What should I make this week?" className="field min-h-[52px] flex-1 px-5" />
+        <button type="submit" disabled={isLoading || !input.trim()} className="btn btn-main min-h-[52px]"><Send size={17} /><span className="max-sm:sr-only">Send</span></button>
+      </form>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import axios from 'axios';
 import { api, SESSION_ENDED } from '@/lib/api';
+import Mark from '@/components/ui/Mark';
 
 interface User {
   uid: string;
@@ -40,6 +41,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     .finally(() => setLoading(false)), []);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark'; // chosen in the menu
     connect();
     const signedOut = () => setUser(null);
     window.addEventListener(SESSION_ENDED, signedOut);
@@ -49,16 +51,17 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   let content = children;
   if (loading) {
     content = (
-      <div role="status" aria-label="Loading" className="flex min-h-screen items-center justify-center bg-[var(--bg-color)]">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-violet-600"></div>
+      <div role="status" aria-label="Loading" className="grid min-h-dvh place-items-center">
+        <div className="animate-pulse"><Mark size={48} /></div>
       </div>
     );
   } else if (serverDown) {
     content = (
-      <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-4 p-4 text-center bg-[var(--bg-color)]">
-        <h1 className="text-xl font-bold text-slate-100">We can&apos;t reach the server</h1>
-        <p className="text-slate-400">Please try again in a moment.</p>
-        <button onClick={() => { setLoading(true); connect(); }} className="px-6 py-3 bg-primary text-white font-bold rounded-xl">Try again</button>
+      <div role="alert" className="mx-auto flex min-h-dvh max-w-md flex-col items-start justify-center gap-5 p-6">
+        <Mark size={40} />
+        <h1 className="title">We can&apos;t reach the server</h1>
+        <p className="text-ink-soft">Your saved work is safe. Please try again in a moment.</p>
+        <button onClick={() => { setLoading(true); connect(); }} className="btn btn-main">Try again</button>
       </div>
     );
   }

@@ -2,16 +2,26 @@
 
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Search, Copy, Layers, Monitor, Globe, User, Cpu, AlertCircle, Check, AlignLeft } from 'react-feather';
+import Link from 'next/link';
 import { api, errorMessage } from '@/lib/api';
 import { useModels } from '@/lib/useModels';
 import type { GeneratorResult } from '@/types';
+import Arrive from '@/components/ui/Arrive';
+import CopyButton from '@/components/ui/CopyButton';
+import Lane from '@/components/ui/Lane';
+import Notice from '@/components/ui/Notice';
+import VideoPreview, { overlayText } from '@/components/ui/VideoPreview';
 
-// --- Types ---
 interface UserProfile {
   id: string;
   name: string;
 }
+
+// What each platform allows, in characters. Kick is missing: we have no confirmed numbers.
+const LIMITS: Record<string, { title?: number; description?: number; tags?: number }> = {
+  YouTube: { title: 100, description: 5000, tags: 500 },
+  Twitch: { title: 140 },
+};
 
 // Set by the History page when a saved result is opened
 function readSavedItem(): GeneratorResult | null {
@@ -28,7 +38,6 @@ export default function GeneratorPage() {
   const [gameName, setGameName] = useState(result?.preferences?.originalQuery || result?.game || searchParams.get('game') || '');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const [platform, setPlatform] = useState('YouTube');
   const [descriptionLength, setDescriptionLength] = useState('Medium');
@@ -90,245 +99,128 @@ export default function GeneratorPage() {
   // Some models write line breaks as the two characters \n
   const description = result?.platformDescription?.replace(/\\n/g, '\n') ?? '';
 
-  const copyToClipboard = (text: string, fieldName: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(fieldName);
-    setTimeout(() => setCopiedField(null), 2000);
-  };
+  const writtenFor = result?.preferences?.platform || 'YouTube';
+  const limits = LIMITS[writtenFor] ?? {};
+  const tags = (result?.platformTags || []).join(', ');
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8 animate-in fade-in duration-500">
-      
-      {/* --- Header --- */}
-      <div>
-        <h2 className="text-3xl font-bold text-slate-100 flex items-center gap-3">
-          <Search className="text-violet-400" /> Content Generator
-        </h2>
-        <p className="text-slate-400 mt-2">Create optimized titles, descriptions, and tags for your next video.</p>
-      </div>
+    <div className="space-y-9 pb-10">
+      <h1 className="title">Generator</h1>
 
-      {/* --- Input Form --- */}
-      <div className="bg-surface border border-border backdrop-blur-md rounded-2xl p-6 shadow-xl">
-        <form onSubmit={handleSubmit} className="space-y-6">
-           
-           {/* Game Input */}
-           <div className="relative group">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-primary transition-colors" size={20} />
-            <input 
-              type="text" 
-              aria-label="Game name"
-              maxLength={200}
-              value={gameName} 
-              onChange={(e) => setGameName(e.target.value)} 
-              placeholder="Enter a game name (e.g., Elden Ring, Minecraft)..." 
-              required 
-              className="w-full bg-[var(--bg-input)] border border-border rounded-xl py-4 pl-12 pr-4 text-lg text-slate-100 outline-none focus:border-primary focus:shadow-[0_0_15px_var(--primary-glow)] transition-all placeholder:text-slate-500"
-            />
+      <form onSubmit={handleSubmit} className="grid gap-x-3 gap-y-5 sm:grid-cols-2 lg:grid-cols-[1.25fr_1.25fr_1fr_1fr_1fr]">
+        <div className="flex flex-col gap-3 sm:col-span-full sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="gen-game" className="label">Game</label>
+            <input id="gen-game" type="text" required maxLength={200} value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="Stardew Valley" className="field min-h-[52px] text-lg sm:text-lg" />
           </div>
-          
-          {/* Settings Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {/* Profile */}
-            <div className="space-y-2">
-              <label htmlFor="gen-profile" className="text-xs font-bold text-slate-500 uppercase ml-1">Creator Profile</label>
-              <div className="relative">
-                <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <select 
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-200 outline-none focus:border-primary appearance-none cursor-pointer"
-                  id="gen-profile"
-                  value={selectedProfileId} 
-                  onChange={(e) => setSelectedProfileId(e.target.value)}
-                >
-                  {profiles.length === 0 ? <option>No profiles</option> : profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-            </div>
+          <button type="submit" disabled={isLoading} className="btn btn-main min-h-[52px] px-8">{isLoading ? 'Writing' : 'Write it'}</button>
+        </div>
 
-            {/* Model */}
-            <div className="space-y-2">
-              <label htmlFor="gen-model" className="text-xs font-bold text-slate-500 uppercase ml-1">AI Model</label>
-              <div className="relative">
-                <Cpu size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <select 
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-200 outline-none focus:border-primary appearance-none cursor-pointer"
-                  id="gen-model"
-                  value={selectedModel} 
-                  onChange={(e) => setSelectedModel(e.target.value)}
-                >
-                  {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              </div>
-            </div>
+        <div>
+          <label htmlFor="gen-profile" className="label">Creator profile</label>
+          <select id="gen-profile" value={selectedProfileId} onChange={(e) => setSelectedProfileId(e.target.value)} className="field">
+            {profiles.length === 0 ? <option value="">None yet</option> : profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="gen-model" className="label">AI model</label>
+          <select id="gen-model" value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)} className="field">
+            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="gen-platform" className="label">Platform</label>
+          <select id="gen-platform" value={platform} onChange={(e) => setPlatform(e.target.value)} className="field">
+            <option>YouTube</option><option>Twitch</option><option>Kick</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="gen-language" className="label">Language</label>
+          <select id="gen-language" value={language} onChange={(e) => setLanguage(e.target.value)} className="field">
+            <option>English</option><option>Spanish</option><option>French</option><option>German</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="gen-length" className="label">Description</label>
+          <select id="gen-length" value={descriptionLength} onChange={(e) => setDescriptionLength(e.target.value)} className="field">
+            <option>Short</option><option>Medium</option><option>Long</option>
+          </select>
+        </div>
+      </form>
 
-            {/* Platform */}
-            <div className="space-y-2">
-              <label htmlFor="gen-platform" className="text-xs font-bold text-slate-500 uppercase ml-1">Platform</label>
-              <div className="relative">
-                <Monitor size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <select 
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-200 outline-none focus:border-primary appearance-none cursor-pointer"
-                  id="gen-platform"
-                  value={platform} 
-                  onChange={(e) => setPlatform(e.target.value)}
-                >
-                  <option>YouTube</option><option>Twitch</option><option>Kick</option>
-                </select>
-              </div>
-            </div>
+      {error && <Notice>{error}</Notice>}
 
-            {/* Language */}
-            <div className="space-y-2">
-              <label htmlFor="gen-language" className="text-xs font-bold text-slate-500 uppercase ml-1">Language</label>
-              <div className="relative">
-                <Globe size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <select 
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-200 outline-none focus:border-primary appearance-none cursor-pointer"
-                  id="gen-language"
-                  value={language} 
-                  onChange={(e) => setLanguage(e.target.value)}
-                >
-                  <option>English</option><option>Spanish</option><option>French</option><option>German</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Description length */}
-            <div className="space-y-2">
-              <label htmlFor="gen-length" className="text-xs font-bold text-slate-500 uppercase ml-1">Description</label>
-              <div className="relative">
-                <AlignLeft size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <select 
-                  id="gen-length"
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-200 outline-none focus:border-primary appearance-none cursor-pointer"
-                  value={descriptionLength} 
-                  onChange={(e) => setDescriptionLength(e.target.value)}
-                >
-                  <option>Short</option><option>Medium</option><option>Long</option>
-                </select>
-              </div>
-            </div>
+      {isLoading && (
+        <div role="status" className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div>
+            <div className="skeleton aspect-video" />
+            <p className="mt-4 text-ink-soft">Checking the game and writing your texts. This can take up to a minute.</p>
           </div>
-          
-          {error && (
-            <div role="alert" className="flex items-center gap-2 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400">
-              <AlertCircle size={20} />
-              <span>{error}</span>
-            </div>
-          )}
+          <div className="space-y-4"><div className="skeleton h-24" /><div className="skeleton h-48" /><div className="skeleton h-24" /></div>
+        </div>
+      )}
 
-          <button 
-            type="submit" 
-            disabled={isLoading}
-            className="w-full bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-violet-500/25 transition-all active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-3 text-lg"
-          >
-            {isLoading ? (
-              <>
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Generating...
-              </>
-            ) : (
-              <><Search size={20} /> Generate Content</>
-            )}
-          </button>
-        </form>
-      </div>
+      {!result && !isLoading && !error && (
+        <div className="max-w-[62ch] space-y-3 text-ink-soft">
+          <p>Enter a game and you get a title, a description, tags and a plan for the thumbnail, ready to copy.</p>
+          {profiles.length === 0 && <p>To make it sound like you, <Link href="/settings" className="link">create a creator profile</Link> first.</p>}
+        </div>
+      )}
 
-      {/* --- Results --- */}
       {result && (
-        <div className="bg-surface border border-border backdrop-blur-md rounded-2xl p-4 md:p-8 shadow-xl space-y-8 animate-in slide-in-from-bottom-4 duration-500">
-          <div className="flex items-center justify-between border-b border-border pb-4">
-            <h2 className="text-2xl font-bold text-slate-100">Results: <span className="text-primary">{result.game}</span></h2>
-            <span className="text-xs font-mono bg-slate-800 text-slate-400 px-2 py-1 rounded border border-slate-700">
-              {resultNote}
-            </span>
-          </div>
-          
-          {/* Title */}
-          <div className="space-y-2 relative group">
-             <div className="text-sm font-bold text-slate-400 uppercase tracking-wide flex items-center gap-2">
-               Title 
-               {copiedField === 'title' && <span className="text-green-400 text-xs normal-case flex items-center gap-1"><Check size={12}/> Copied</span>}
-             </div>
-             <div className="relative">
-                <textarea 
-                  readOnly 
-                  aria-label="Generated title"
-                  value={result.platformTitle} 
-                  rows={2} 
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-xl p-4 text-lg font-medium text-slate-100 outline-none focus:border-primary resize-none"
-                />
-                <button 
-                  onClick={() => copyToClipboard(result.platformTitle, 'title')}
-                  className="absolute top-3 right-3 p-2 bg-black/20 hover:bg-primary text-slate-400 hover:text-white rounded-lg transition-colors md:opacity-0 focus:opacity-100 group-hover:opacity-100"
-                  title="Copy Title"
-                  aria-label="Copy title"
-                >
-                  <Copy size={16} />
-                </button>
-             </div>
-          </div>
-          
-          {/* Thumbnail */}
-          {result.thumbnail && (
-             <div className="bg-[var(--bg-input)] border border-border rounded-xl p-5 space-y-3">
-                <div className="text-sm font-bold text-slate-400 uppercase tracking-wide flex items-center gap-2"><Layers size={16} /> Thumbnail Plan</div>
-                <div className="space-y-2">
-                   <p className="text-slate-300"><strong className="text-primary">Theme:</strong> {result.thumbnail.description}</p>
-                   <ul className="space-y-2 mt-2">
-                      {result.thumbnail.layers?.map((l,i) => (
-                        <li key={i} className="flex items-start gap-3 text-sm text-slate-400 bg-black/20 p-2 rounded-lg">
-                          <span className="bg-slate-700 text-white px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider min-w-[80px] text-center">{l.type}</span>
-                          <span>{l.content}</span>
-                        </li>
-                      ))}
-                   </ul>
-                </div>
-             </div>
-          )}
-
-          {/* Description */}
-          <div className="space-y-2 relative group">
-             <div className="text-sm font-bold text-slate-400 uppercase tracking-wide flex items-center gap-2">
-               Description
-               {copiedField === 'desc' && <span className="text-green-400 text-xs normal-case flex items-center gap-1"><Check size={12}/> Copied</span>}
-             </div>
-             <div className="relative">
-                <textarea 
-                  readOnly 
-                  aria-label="Generated description"
-                  value={description} 
-                  rows={10} 
-                  className="w-full bg-[var(--bg-input)] border border-border rounded-xl p-4 text-sm leading-relaxed text-slate-200 outline-none focus:border-primary resize-y font-mono"
-                />
-                <button 
-                  onClick={() => copyToClipboard(description, 'desc')}
-                  className="absolute top-3 right-3 p-2 bg-black/20 hover:bg-primary text-slate-400 hover:text-white rounded-lg transition-colors md:opacity-0 focus:opacity-100 group-hover:opacity-100"
-                  title="Copy Description"
-                  aria-label="Copy description"
-                >
-                  <Copy size={16} />
-                </button>
-             </div>
+        <div className="grid gap-10 border-t border-line pt-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <h2 className="mb-1 text-[28px] sm:text-[32px]">{result.game}</h2>
+            <p className="mb-5 text-muted">For {writtenFor}{resultNote && `. ${resultNote}`}</p>
+            <VideoPreview title={result.platformTitle} overlay={overlayText(result.thumbnail)} />
+            {result.thumbnail && (
+              <section className="mt-9">
+                <h3 className="heading mb-2">Thumbnail plan</h3>
+                <p className="mb-4 max-w-[62ch] text-ink-soft">{result.thumbnail.description}</p>
+                <dl className="divide-y divide-line">
+                  {result.thumbnail.layers?.map((layer, i) => (
+                    <div key={i} className="grid gap-x-4 py-2.5 sm:grid-cols-[130px_minmax(0,1fr)]">
+                      <dt className="font-display font-medium lowercase text-muted">{layer.type.replace(/_/g, ' ')}</dt>
+                      <dd className="[overflow-wrap:anywhere]">{layer.content}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
           </div>
 
-          {/* Tags */}
-          <div className="space-y-2">
-             <div className="flex items-center justify-between">
-               <span className="text-sm font-bold text-slate-400 uppercase tracking-wide">Tags</span>
-               <button onClick={() => copyToClipboard((result.platformTags || []).join(', '), 'tags')} className="text-xs font-bold text-primary flex items-center gap-1">
-                 {copiedField === 'tags' ? <><Check size={12}/> Copied</> : <><Copy size={12}/> Copy all</>}
-               </button>
-             </div>
-             <div className="flex flex-wrap gap-2 bg-[var(--bg-input)] border border-border rounded-xl p-4">
-                {result.platformTags?.map((t,i) => (
-                  <span key={i} className="bg-primary/10 border border-primary/20 text-primary px-3 py-1 rounded-full text-sm font-medium">
-                    #{t}
-                  </span>
-                ))}
-             </div>
-          </div>
+          <Arrive className="min-w-0 divide-y divide-line">
+            <Field name="Title" text={result.platformTitle} limit={limits.title}>
+              <p className="text-lg leading-snug [overflow-wrap:anywhere]">{result.platformTitle}</p>
+            </Field>
+            <Field name="Description" text={description} limit={limits.description}>
+              <p className="whitespace-pre-wrap text-ink-soft [overflow-wrap:anywhere]">{description}</p>
+            </Field>
+            <Field name="Tags" text={tags} limit={limits.tags}>
+              <ul className="flex flex-wrap gap-x-5 gap-y-1 text-ink-soft">
+                {result.platformTags?.map((tag, i) => <li key={i} className="[overflow-wrap:anywhere]">{tag}</li>)}
+              </ul>
+            </Field>
+          </Arrive>
         </div>
       )}
     </div>
+  );
+}
+
+function Field({ name, text, limit, children }: { name: string; text: string; limit?: number; children: React.ReactNode }) {
+  const length = [...text].length; // an emoji counts once
+  return (
+    <section className="py-6 first:pt-0">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="heading">{name}</h3>
+        <span className={`tabular-nums ${limit && length > limit ? 'text-bad' : 'text-muted'}`}>
+          {length.toLocaleString('en-US')} {limit ? `of ${limit.toLocaleString('en-US')}` : 'characters'}{limit && length > limit ? ', too long' : ''}
+        </span>
+        <div className="ml-auto"><CopyButton text={text} what={name.toLowerCase()} /></div>
+      </div>
+      {limit && <div className="mb-3.5"><Lane used={length} limit={limit} /></div>}
+      {children}
+    </section>
   );
 }

@@ -2,128 +2,103 @@
 @tailwind components;
 @tailwind utilities;
 
-/* --- CSS Variables (Theme Tokens) --- */
+/* Ultraviolet: one violet in two strengths. `bad` appears only on errors and on actions that delete. */
 :root {
-  /* Light Theme */
-  --primary-hue: 250; /* Violet */
-  --primary-color: hsl(var(--primary-hue), 90%, 60%);
-  --primary-glow: hsl(var(--primary-hue), 90%, 60%, 0.4);
-  --primary-gradient: linear-gradient(90deg, hsl(var(--primary-hue), 90%, 60%), hsl(280, 90%, 60%));
-  
-  --text-primary: #111827; /* Dark gray */
-  --text-secondary: #4B5563; /* Medium gray */
-  --text-on-primary: #ffffff;
-  --text-placeholder: #6B7280;
-
-  /* Surfaces (for Glassmorphism) */
-  --surface-color: rgba(255, 255, 255, 0.4);
-  --surface-border: rgba(0, 0, 0, 0.08);
-  
-  /* Backgrounds */
-  --bg-color: #F3F4F6;
-  --bg-input: rgba(255, 255, 255, 0.7);
-  --bg-tag: rgba(0, 0, 0, 0.05);
+  color-scheme: dark;
+  --ground: oklch(14% 0.02 290);
+  --panel: oklch(17.5% 0.025 290);
+  --raised: oklch(22% 0.032 290);
+  --ink: oklch(93% 0.03 300);
+  --ink-soft: oklch(82% 0.045 300);
+  --muted: oklch(70% 0.06 300);
+  --line: oklch(28% 0.04 290);
+  --line-strong: oklch(52% 0.08 292);
+  --accent: oklch(54% 0.25 290);
+  --accent-deep: oklch(48% 0.24 290);
+  --accent-soft: oklch(33% 0.09 293);
+  --accent-ink: oklch(98% 0.01 300);
+  --focus: oklch(72% 0.17 292);
+  --bad: oklch(74% 0.15 20);
+  --scrim: oklch(8% 0.02 290 / 0.7);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-[data-theme="dark"] {
-  /* Dark Theme */
-  --primary-hue: 250;
-  --primary-color: hsl(var(--primary-hue), 100%, 70%);
-  --primary-glow: hsl(var(--primary-hue), 100%, 70%, 0.3);
-  --primary-gradient: linear-gradient(90deg, hsl(var(--primary-hue), 100%, 70%), hsl(280, 100%, 70%));
-  
-  --text-primary: #f0f0f0;
-  --text-secondary: #a0a0b0;
-  --text-on-primary: #ffffff;
-  --text-placeholder: #888;
-
-  /* Surfaces */
-  --surface-color: rgba(255, 255, 255, 0.05);
-  --surface-border: rgba(255, 255, 255, 0.1);
-  
-  /* Backgrounds */
-  --bg-color: #0b021a;
-  --bg-input: rgba(0, 0, 0, 0.2);
-  --bg-tag: var(--surface-color);
+[data-theme="light"] {
+  color-scheme: light;
+  --ground: oklch(95% 0.02 300);
+  --panel: oklch(98% 0.009 300);
+  --raised: oklch(90% 0.035 300);
+  --ink: oklch(18% 0.02 300);
+  --ink-soft: oklch(30% 0.035 300);
+  --muted: oklch(45% 0.05 300);
+  --line: oklch(85% 0.035 300);
+  --line-strong: oklch(60% 0.09 295);
+  --accent: oklch(50% 0.25 290);
+  --accent-deep: oklch(43% 0.22 290);
+  --accent-soft: oklch(87% 0.07 295);
+  --focus: oklch(50% 0.25 290);
+  --bad: oklch(48% 0.19 20);
+  --scrim: oklch(18% 0.05 290 / 0.45);
 }
 
-/* --- Global Base Styles --- */
 @layer base {
-  body {
-    @apply bg-[var(--bg-color)] text-[var(--text-primary)] transition-colors duration-300 min-h-screen selection:bg-violet-500 selection:text-white;
-    
-    /* Custom Mesh Gradient Background */
-    background-image: 
-      radial-gradient(at 20% 20%, hsla(var(--primary-hue), 100%, 70%, 0.15) 0px, transparent 50%),
-      radial-gradient(at 80% 80%, hsla(280, 100%, 70%, 0.15) 0px, transparent 50%);
-      
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  }
+  html, body { overflow-x: clip; }
+  body { @apply min-h-dvh bg-ground font-sans text-[15px] leading-relaxed text-ink antialiased; }
+  h1, h2, h3 { @apply min-w-0 font-display font-medium leading-tight tracking-tight; overflow-wrap: break-word; text-wrap: balance; }
+  button, summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+  * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+}
 
-  /* Visible keyboard focus: most fields and buttons remove the browser's own outline */
-  :focus-visible {
-    outline: 2px solid var(--primary-color) !important;
-    outline-offset: 2px;
-  }
+@layer components {
+  /* The app's own words are lowercase. Text that a user or the AI wrote keeps its capitals. */
+  .title { @apply font-display text-[34px] font-medium leading-none tracking-tight lowercase sm:text-[40px]; }
+  .heading { @apply font-display text-[22px] font-medium leading-tight tracking-tight lowercase; }
+  .label { @apply mb-1.5 block font-display text-[15px] font-medium lowercase text-muted; }
+  .panel { @apply rounded-2xl bg-panel p-5 sm:p-6; }
+  .link { @apply font-medium text-ink underline decoration-line-strong decoration-[1.5px] underline-offset-4; }
+  .own-words { text-transform: none; }
 
-  /* Fix for Select Dropdown Colors */
-  select option {
-    background-color: var(--bg-color);
-    color: var(--text-primary);
+  .btn {
+    @apply inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border-[1.5px] border-line-strong px-5 font-display text-base font-medium lowercase leading-none text-ink;
+    transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
   }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { @apply border-line text-muted; }
+  .btn-main { @apply border-accent bg-accent text-accent-ink; }
+  .btn-main:disabled { @apply border-raised bg-raised text-muted; }
+  .btn-done { @apply border-accent-soft bg-accent-soft; }
+  .btn-bad { @apply text-bad; }
+  .btn-icon { @apply w-11 px-0; }
 
-  /* Explicit overrides for dark mode to prevent OS default white menus */
-  [data-theme='dark'] select option {
-    background-color: #1f2937; /* Slate-800 */
-    color: #f3f4f6; /* Slate-100 */
+  .field { @apply block min-h-[44px] w-full min-w-0 rounded-full border-[1.5px] border-line-strong bg-transparent px-4 text-base text-ink sm:text-[15px]; }
+  .field::placeholder { color: var(--muted); opacity: 1; }
+  textarea.field { @apply resize-y rounded-2xl py-3 leading-relaxed; }
+  select.field {
+    @apply appearance-none truncate pr-9;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238f7fb5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 0.9rem center / 16px;
+  }
+  select.field option { background: var(--panel); color: var(--ink); }
+
+  .skeleton { @apply rounded-2xl bg-panel; animation: breathe 1.4s ease-in-out infinite alternate; }
+
+  dialog.sheet { @apply m-auto max-h-[92dvh] w-[calc(100%-1.5rem)] overflow-y-auto rounded-2xl border border-line bg-ground p-0 text-ink; }
+  dialog.sheet::backdrop { background: var(--scrim); }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled) { @apply border-ink; }
+    .btn-main:hover:not(:disabled) { @apply border-accent-deep bg-accent-deep; }
+    .btn-bad:hover:not(:disabled) { @apply border-bad; }
+    .link:hover { text-decoration-color: var(--focus); }
+    .field:hover { border-color: var(--muted); }
   }
 }
 
-/* --- Custom Scrollbar --- */
-@layer utilities {
-  /* Webkit Scrollbar Customization */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-track {
-    background: rgba(0, 0, 0, 0.05);
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--surface-border);
-    border-radius: 8px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--primary-color);
-  }
-  
-  /* Utility to hide scrollbar but keep functionality */
-  .scrollbar-hide::-webkit-scrollbar {
-    display: none;
-  }
-  .scrollbar-hide {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-}
+@keyframes breathe { from { opacity: 1; } to { opacity: 0.45; } }
 
-/* The pages use light text colors meant for the dark theme. In the light theme they become dark text. */
-[data-theme='light'] :is(.text-slate-100, .text-slate-200, .text-slate-300),
-[data-theme='light'] .hover\:text-slate-100:hover,
-[data-theme='light'] .hover\:text-slate-200:hover {
-  color: var(--text-primary);
-}
-[data-theme='light'] :is(.text-slate-400, .text-slate-500) {
-  color: var(--text-secondary);
-}
-[data-theme='light'] .bg-slate-800 {
-  background-color: #e5e7eb;
-}
-
+/* GSAP checks this setting itself, see lib/motion.ts */
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+  *, ::before, ::after { animation: none !important; transition-duration: 0.01ms !important; }
 }

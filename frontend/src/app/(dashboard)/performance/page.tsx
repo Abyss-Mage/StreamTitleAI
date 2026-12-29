@@ -2,10 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Youtube, Twitch, Clock, Heart, Eye, Users, Video } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
 import { api, errorMessage } from '@/lib/api';
 import type { TwitchAnalytics, YouTubeAnalytics } from '@/types';
+import SubscribersTab from '@/components/discover/SubscribersTab';
+import Arrive from '@/components/ui/Arrive';
+import Empty from '@/components/ui/Empty';
+import Tabs from '@/components/ui/Tabs';
+
+const PLATFORMS = [{ id: 'youtube', label: 'YouTube' }, { id: 'twitch', label: 'Twitch' }] as const;
 
 export default function PerformancePage() {
   const { user } = useAuth();
@@ -41,79 +46,71 @@ export default function PerformancePage() {
     loadData();
   }, [user]);
 
-  const renderStatCard = (label: string, value: string | number, icon: React.ReactNode, colorClass: string) => (
-    <div className="bg-surface border border-border p-5 rounded-xl flex items-center gap-4 hover:border-primary/30 transition-colors">
-      <div className={`p-3 rounded-lg bg-opacity-10 ${colorClass.replace('text-', 'bg-')}`}>
-        {icon}
-      </div>
-      <div>
-        <p className="text-slate-400 text-xs font-bold uppercase tracking-wider">{label}</p>
-        <p className="text-2xl font-bold text-slate-100">{value ? value.toLocaleString() : 0}</p>
-      </div>
-    </div>
-  );
-
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex flex-col sm:flex-row gap-4 justify-between sm:items-end">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-100">Performance Analytics</h1>
-          <p className="text-slate-400">Deep dive into your channel metrics.</p>
-        </div>
-        <div className="flex bg-surface border border-border rounded-lg p-1">
-          <button aria-pressed={activeTab === 'youtube'} onClick={() => setActiveTab('youtube')} className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-all ${activeTab === 'youtube' ? 'bg-red-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>
-            <Youtube size={16} /> YouTube
-          </button>
-          <button aria-pressed={activeTab === 'twitch'} onClick={() => setActiveTab('twitch')} className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-all ${activeTab === 'twitch' ? 'bg-purple-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>
-            <Twitch size={16} /> Twitch
-          </button>
-        </div>
+    <div className="space-y-9 pb-10">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="title">Performance</h1>
+        <Tabs label="Platform" items={PLATFORMS} value={activeTab} onChange={setActiveTab} />
       </div>
 
       {loading ? (
-        <div className="h-64 flex items-center justify-center text-slate-500">Loading data...</div>
-      ) : (
-        <div className="grid grid-cols-1 gap-6">
-          {activeTab === 'youtube' && (
-            ytData ? (
-              <div className="space-y-6 animate-in fade-in">
-                <div className="flex items-center gap-4 bg-gradient-to-r from-red-900/20 to-surface border border-red-500/20 p-6 rounded-2xl">
-                  <img src={ytData.thumbnail} className="w-16 h-16 rounded-full border-2 border-red-500" alt="Channel" />
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-100">{ytData.channelTitle}</h2>
-                    <span className="text-red-400 text-sm font-medium">YouTube Connected</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {renderStatCard("30d Views", ytData.stats.views, <Eye className="text-blue-400" size={24} />, "text-blue-400")}
-                  {renderStatCard("Net Subs", ytData.stats.netSubs, <Users className="text-green-400" size={24} />, "text-green-400")}
-                  {renderStatCard("Watch Hours", ytData.stats.watchTimeHours, <Clock className="text-orange-400" size={24} />, "text-orange-400")}
-                  {renderStatCard("Likes", ytData.stats.likes, <Heart className="text-pink-400" size={24} />, "text-pink-400")}
-                </div>
-              </div>
-            ) : <div className="text-center py-20 text-slate-500">{ytError} <Link href="/settings" className="text-primary font-bold underline">Open Settings</Link></div>
-          )}
-
-          {activeTab === 'twitch' && (
-            twData ? (
-              <div className="space-y-6 animate-in fade-in">
-                <div className="flex items-center gap-4 bg-gradient-to-r from-purple-900/20 to-surface border border-purple-500/20 p-6 rounded-2xl">
-                  <img src={twData.thumbnail} className="w-16 h-16 rounded-full border-2 border-purple-500" alt="Channel" />
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-100">{twData.channelTitle}</h2>
-                    <span className="text-purple-400 text-sm font-medium">Twitch Streamer</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {renderStatCard("Followers", twData.stats.followers, <Users className="text-purple-400" size={24} />, "text-purple-400")}
-                  {renderStatCard("Status", twData.stats.isLive ? 'Live' : 'Offline', <Video className="text-blue-400" size={24} />, "text-blue-400")}
-                  {renderStatCard("Current Viewers", twData.stats.currentViewers, <Eye className="text-red-400" size={24} />, "text-red-400")}
-                </div>
-              </div>
-            ) : <div className="text-center py-20 text-slate-500">{twError} <Link href="/settings" className="text-primary font-bold underline">Open Settings</Link></div>
-          )}
-        </div>
-      )}
+        <div role="status" aria-label="Loading your numbers" className="space-y-6"><div className="skeleton h-16 max-w-sm" /><div className="skeleton h-32" /></div>
+      ) : activeTab === 'youtube' ? (
+        ytData ? (
+          <Arrive key="youtube" className="space-y-9">
+            <Channel name={ytData.channelTitle} picture={ytData.thumbnail} note={`${(ytData.stats.totalSubscribers || 0).toLocaleString('en-US')} subscribers on YouTube`} />
+            <Numbers title="Last 30 days" items={[
+              ['Views', ytData.stats.views],
+              ['New subscribers, net', ytData.stats.netSubs],
+              ['Watch hours', ytData.stats.watchTimeHours],
+              ['Likes', ytData.stats.likes],
+            ]} />
+            <SubscribersTab />
+          </Arrive>
+        ) : <NotConnected name="YouTube" reason={ytError} />
+      ) : twData ? (
+        <Arrive key="twitch" className="space-y-9">
+          <Channel name={twData.channelTitle} picture={twData.thumbnail} note={twData.stats.isLive ? 'Live on Twitch now' : 'Not live on Twitch right now'} />
+          <Numbers title="Right now" items={[['Followers', twData.stats.followers], ['Viewers', twData.stats.currentViewers]]} />
+        </Arrive>
+      ) : <NotConnected name="Twitch" reason={twError} />}
     </div>
+  );
+}
+
+function Channel({ name, picture, note }: { name: string; picture?: string; note: string }) {
+  return (
+    <div className="flex items-center gap-4">
+      {picture && <img src={picture} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" />}
+      <div className="min-w-0">
+        <h2 className="text-2xl [overflow-wrap:anywhere]">{name}</h2>
+        <p className="text-muted">{note}</p>
+      </div>
+    </div>
+  );
+}
+
+function Numbers({ title, items }: { title: string; items: [string, number][] }) {
+  return (
+    <section>
+      <h2 className="heading mb-4">{title}</h2>
+      <dl className={`grid grid-cols-2 gap-x-6 gap-y-7 ${items.length > 2 ? 'lg:grid-cols-4' : 'max-w-xl'}`}>
+        {items.map(([label, value]) => (
+          <div key={label} className="flex min-w-0 flex-col-reverse justify-end border-t border-line pt-3">
+            <dd className="font-display text-[28px] font-light sm:text-[40px] leading-tight tabular-nums [overflow-wrap:anywhere]">{(value || 0).toLocaleString('en-US')}</dd>
+            <dt className="font-display font-medium lowercase text-muted">{label}</dt>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function NotConnected({ name, reason }: { name: string; reason: string }) {
+  return (
+    <Empty title={`No ${name} numbers yet`}>
+      <p>{reason}</p>
+      <Link href="/settings" className="btn">Open settings</Link>
+    </Empty>
   );
 }

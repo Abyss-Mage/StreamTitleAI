@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, ReferenceLine, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from 'recharts';
 import Link from 'next/link';
 import { useAuth } from '@/components/AuthProvider';
 import { api, errorMessage } from '@/lib/api';
+import { reducedMotion } from '@/lib/motion';
+import Empty from '@/components/ui/Empty';
 
 export default function SubscribersTab() {
   const { user } = useAuth();
@@ -23,31 +25,34 @@ export default function SubscribersTab() {
     fetchData();
   }, [user]);
 
-  if(loading) return <div className="h-64 flex items-center justify-center"><div className="w-8 h-8 border-4 border-violet-500 rounded-full animate-spin border-t-transparent"></div></div>;
-  if(error) return <div role="alert" className="text-center py-20 text-slate-500">{error} <Link href="/settings" className="text-primary font-bold underline">Open Settings</Link></div>;
-  if(data.length === 0) return <div className="text-center py-20 text-slate-500">No subscriber data for the last 30 days yet.</div>;
+  if (loading) return <div role="status" aria-label="Loading your subscribers" className="skeleton h-80" />;
+  if (error) return <Empty title="No subscriber numbers yet"><p role="alert">{error}</p><Link href="/settings" className="btn">Open settings</Link></Empty>;
+  if (data.length === 0) return <Empty title="No subscriber numbers yet"><p>YouTube has no daily numbers for the last 30 days.</p></Empty>;
+
+  const total = data.reduce((sum, day) => sum + day.Net, 0);
+  const signed = (n: number) => (n > 0 ? `+${n.toLocaleString('en-US')}` : n.toLocaleString('en-US'));
+  const tick = { fill: 'var(--muted)', fontSize: 13 };
 
   return (
-    <div className="h-[400px] bg-surface border border-border rounded-xl p-6">
-      <h3 className="text-lg font-bold text-slate-100 mb-6 text-center">Net Subscriber Growth (30 Days)</h3>
-      <ResponsiveContainer width="100%" height="85%">
-        <AreaChart data={data} margin={{ top: 5, right: 0, left: 0, bottom: 5 }}>
-          <defs>
-            <linearGradient id="colorNet" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3}/>
-              <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0}/>
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-          <XAxis dataKey="day" stroke="#64748b" fontSize={12} />
-          <YAxis stroke="#64748b" fontSize={12} />
-          <Tooltip 
-            contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '8px' }}
-            itemStyle={{ color: '#f8fafc' }}
+    <section>
+      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6">
+        <h2 className="heading">Subscribers gained or lost each day</h2>
+        <p className="tabular-nums text-muted">{signed(total)} in the last 30 days</p>
+      </div>
+      <ResponsiveContainer width="100%" height={260}>
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--line)" />
+          <ReferenceLine y={0} stroke="var(--line-strong)" />
+          <XAxis dataKey="day" tick={tick} tickLine={false} axisLine={false} minTickGap={40} />
+          <YAxis tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
+          <Tooltip
+            formatter={(value) => [signed(Number(value)), 'subscribers']}
+            contentStyle={{ background: 'var(--raised)', border: 0, borderRadius: 12, color: 'var(--ink)' }}
+            itemStyle={{ color: 'var(--ink)' }} cursor={{ stroke: 'var(--line-strong)' }}
           />
-          <Area type="monotone" dataKey="Net" stroke="#8b5cf6" fillOpacity={1} fill="url(#colorNet)" />
+          <Area type="linear" dataKey="Net" stroke="var(--focus)" strokeWidth={2} fill="var(--accent)" fillOpacity={0.16} isAnimationActive={!reducedMotion()} animationDuration={700} />
         </AreaChart>
       </ResponsiveContainer>
-    </div>
+    </section>
   );
 }

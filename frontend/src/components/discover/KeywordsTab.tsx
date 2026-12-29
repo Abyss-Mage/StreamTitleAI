@@ -2,7 +2,10 @@
 
 import { useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
-import { Search, Loader, AlertCircle, TrendingUp, HelpCircle, Tag, Video } from 'react-feather';
+import Arrive from '@/components/ui/Arrive';
+import CopyButton from '@/components/ui/CopyButton';
+import Notice from '@/components/ui/Notice';
+import TopicForm from './TopicForm';
 
 interface KeywordResult {
   primaryKeyword: string;
@@ -34,84 +37,41 @@ export default function KeywordsTab({ initialTopic = '' }: { initialTopic?: stri
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <p className="text-slate-400">Analyze user intent and find low-competition keywords.</p>
-
-      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
-          <input
-            type="text"
-            aria-label="Topic"
-            maxLength={200}
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="Enter a topic..."
-            required
-            className="w-full bg-[var(--bg-input)] border border-border rounded-xl py-3 pl-12 pr-4 text-slate-100 outline-none focus:border-primary focus:shadow-[0_0_15px_var(--primary-glow)] transition-all"
-          />
-        </div>
-        <button type="submit" disabled={isLoading} className="px-6 py-3 justify-center bg-primary hover:bg-violet-500 text-white font-bold rounded-xl flex items-center gap-2 disabled:opacity-50">
-          {isLoading ? <Loader className="animate-spin" size={20} /> : <Search size={20} />} Analyze
-        </button>
-      </form>
-
-      {error && (
-        <div role="alert" className="p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl flex items-center gap-2">
-          <AlertCircle size={20} className="flex-shrink-0" /> {error}
-        </div>
-      )}
-
-      {results && (
-        <div className="grid md:grid-cols-2 gap-6">
-          {/* Left Column */}
-          <div className="space-y-6">
-            <div className="bg-surface border border-border p-6 rounded-xl">
-              <h4 className="flex items-center gap-2 text-slate-100 font-bold mb-4 border-b border-white/5 pb-3">
-                <TrendingUp size={18} className="text-primary"/> Primary Keyword
-              </h4>
-              <p className="text-2xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-violet-400 to-fuchsia-400">
-                {results.primaryKeyword}
-              </p>
-            </div>
-
-            <div className="bg-surface border border-border p-6 rounded-xl">
-              <h4 className="flex items-center gap-2 text-slate-100 font-bold mb-4 border-b border-white/5 pb-3">
-                <HelpCircle size={18} className="text-primary"/> Search Intent
-              </h4>
-              <p className="text-slate-300">{results.searchIntent}</p>
-            </div>
-
-            <div className="bg-surface border border-border p-6 rounded-xl">
-              <h4 className="flex items-center gap-2 text-slate-100 font-bold mb-4 border-b border-white/5 pb-3">
-                <Tag size={18} className="text-primary"/> Related Keywords
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {results.relatedKeywords.map((tag, i) => (
-                  <span key={i} className="bg-white/5 border border-white/10 text-slate-300 px-3 py-1 rounded-full text-sm">{tag}</span>
-                ))}
+    <div className="space-y-8">
+      <TopicForm label="Topic" intro="What people want when they search for a topic, and the related words worth using." placeholder="Hades II builds" action="Check it" busy="Checking" topic={topic} setTopic={setTopic} isLoading={isLoading} onSubmit={handleSubmit} />
+      {error && <Notice>{error}</Notice>}
+      {isLoading ? <div role="status" aria-label="Checking the keyword" className="grid gap-6 md:grid-cols-2"><div className="skeleton h-64" /><div className="skeleton h-64" /></div> : results && (
+        <Arrive className="grid gap-10 border-t border-line pt-8 md:grid-cols-2">
+          <div className="min-w-0 space-y-8">
+            <section>
+              <h2 className="label">Main keyword</h2>
+              <p className="mb-3 font-display text-[28px] font-medium leading-tight tracking-tight [overflow-wrap:anywhere]">{results.primaryKeyword}</p>
+              <p className="text-ink-soft">{results.searchIntent}</p>
+            </section>
+            <section>
+              <div className="mb-3 flex items-center justify-between gap-4">
+                <h2 className="heading">Related keywords</h2>
+                <CopyButton text={results.relatedKeywords.join(', ')} what="related keywords" />
               </div>
-            </div>
+              <ul className="flex flex-wrap gap-x-5 gap-y-1 text-ink-soft">{results.relatedKeywords.map((word, i) => <li key={i} className="[overflow-wrap:anywhere]">{word}</li>)}</ul>
+            </section>
           </div>
-
-          {/* Right Column */}
-          <div className="bg-surface border border-border p-6 rounded-xl h-full">
-            <h4 className="flex items-center gap-2 text-slate-100 font-bold mb-6 border-b border-white/5 pb-3">
-              <Video size={18} className="text-primary"/> AI Video Ideas
-            </h4>
-            <div className="space-y-4">
-              {results.videoIdeas.map((idea, i) => (
-                <div key={i} className="p-4 bg-[var(--bg-input)] border border-border rounded-lg">
-                  <p className="font-bold text-slate-200 mb-2">&quot;{idea.title}&quot;</p>
-                  <div className="flex items-center gap-2 text-xs text-slate-400 bg-black/20 px-2 py-1 rounded w-fit">
-                    <span className="font-bold text-primary">Target:</span> {idea.keywordFocus}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+          <Ideas title="Videos to make" ideas={results.videoIdeas.map((idea) => ({ title: idea.title, note: `For the keyword ${idea.keywordFocus}` }))} />
+        </Arrive>
       )}
     </div>
+  );
+}
+
+export function Ideas({ title, ideas }: { title: string; ideas: { title: string; note: string }[] }) {
+  return (
+    <section className="min-w-0">
+      <h2 className="heading mb-2">{title}</h2>
+      <ul className="divide-y divide-line">
+        {ideas.map((idea, i) => (
+          <li key={i} className="py-4 [overflow-wrap:anywhere]"><p className="text-lg leading-snug">{idea.title}</p><p className="mt-1 text-muted">{idea.note}</p></li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -119,3 +119,8 @@ stripe.exe
 # Go
 backend/streamtitle
 backups/
+
+# Working files of the design tools
+.hallmark/
+.impeccable/
+.taste-skill/

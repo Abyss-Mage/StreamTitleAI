@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Zap, Eye, ThumbsUp, AlertCircle } from 'react-feather';
 import OptimizeModal from '@/components/OptimizeModal';
 import { useAuth } from '@/components/AuthProvider';
 import { api, errorMessage } from '@/lib/api';
 import type { Video } from '@/types';
+import Arrive from '@/components/ui/Arrive';
+import Empty from '@/components/ui/Empty';
 
 export default function OptimizePage() {
   const { user } = useAuth();
@@ -36,79 +37,40 @@ export default function OptimizePage() {
   const fmt = (num: string) => new Intl.NumberFormat('en-US', { notation: "compact" }).format(Number(num) || 0);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex items-center gap-4 mb-8">
-        <div className="p-3 bg-violet-500/10 rounded-2xl text-violet-400">
-          <Zap size={32} />
-        </div>
-        <div>
-          <h1 className="text-3xl font-bold text-slate-100">Optimize Content</h1>
-          <p className="text-slate-400">Select a recent video to get AI-powered improvement suggestions.</p>
-        </div>
+    <div className="space-y-9 pb-10">
+      <div className="space-y-3">
+        <h1 className="title">Optimize</h1>
+        <p className="max-w-[60ch] text-ink-soft">Choose a video to get a better title, description and tags.</p>
       </div>
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1,2,3,4,5,6].map(i => (
-            <div key={i} className="h-80 bg-surface border border-border rounded-xl animate-pulse" />
-          ))}
+        <div role="status" aria-label="Loading your videos" className="grid gap-x-6 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3, 4, 5, 6].map(i => <div key={i} className="skeleton aspect-video" />)}
         </div>
       ) : error ? (
-        <div className="p-6 bg-red-500/10 border border-red-500/20 rounded-2xl text-center text-red-400">
-          <AlertCircle className="mx-auto mb-2" size={32} />
-          <p>{error}</p>
-          <Link href="/settings" className="mt-3 inline-block font-bold underline">Open Settings</Link>
-        </div>
+        <Empty title="No videos to show">
+          <p role="alert">{error}</p>
+          <Link href="/settings" className="btn">Open settings</Link>
+        </Empty>
       ) : videos.length === 0 ? (
-        <div className="text-center py-20 bg-surface border border-border rounded-2xl">
-          <h3 className="text-xl font-bold text-slate-300">No Videos Found</h3>
-          <p className="text-slate-500">Videos you upload to your YouTube channel will appear here.</p>
-        </div>
+        <Empty title="No videos yet">
+          <p>Videos you upload to your YouTube channel appear here.</p>
+          <Link href="/generator" className="btn">Write your first one</Link>
+        </Empty>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <Arrive className="grid gap-x-6 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
           {videos.map((video) => (
-            <div 
-              key={video.id} 
-              className="group bg-surface border border-border hover:border-primary/50 backdrop-blur-md rounded-xl overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-primary/10 transition-all duration-300 flex flex-col"
-            >
-              {/* Thumbnail */}
-              <div className="relative aspect-video overflow-hidden bg-black">
-                <img 
-                  src={video.snippet.thumbnails.maxres?.url || video.snippet.thumbnails.medium.url} 
-                  alt={video.snippet.title} 
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  loading="lazy"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-60" />
-              </div>
-              
-              {/* Content */}
-              <div className="p-5 flex flex-col flex-1">
-                <h3 className="font-bold text-slate-100 line-clamp-2 mb-3 min-h-[3rem]" title={video.snippet.title}>
-                  {video.snippet.title}
-                </h3>
-                
-                <div className="flex items-center gap-4 text-sm text-slate-400 mb-5">
-                  <span className="flex items-center gap-1"><Eye size={14} /> {fmt(video.statistics.viewCount)}</span>
-                  <span className="flex items-center gap-1"><ThumbsUp size={14} /> {fmt(video.statistics.likeCount)}</span>
-                </div>
-
-                <button 
-                  onClick={() => setSelectedVideo(video)}
-                  className="mt-auto w-full py-3 bg-[var(--bg-input)] border border-border hover:bg-primary hover:text-white hover:border-primary rounded-lg font-semibold text-slate-300 transition-all flex items-center justify-center gap-2"
-                >
-                  <Zap size={16} /> Optimize
-                </button>
-              </div>
-            </div>
+            <article key={video.id} className="flex min-w-0 flex-col">
+              <img src={video.snippet.thumbnails.maxres?.url || video.snippet.thumbnails.medium.url} alt="" loading="lazy" className="aspect-video w-full rounded-2xl object-cover" />
+              <h2 className="mb-1 mt-3 line-clamp-2 text-lg leading-snug [overflow-wrap:anywhere]" title={video.snippet.title}>{video.snippet.title}</h2>
+              <p className="mb-4 tabular-nums text-muted">{fmt(video.statistics.viewCount)} views, {fmt(video.statistics.likeCount)} likes</p>
+              <button type="button" onClick={() => setSelectedVideo(video)} className="btn mt-auto self-start">Optimize<span className="sr-only"> {video.snippet.title}</span></button>
+            </article>
           ))}
-        </div>
+        </Arrive>
       )}
 
-      {/* Modal */}
-      {selectedVideo && (
-        <OptimizeModal video={selectedVideo} onClose={() => setSelectedVideo(null)} />
-      )}
+      {selectedVideo && <OptimizeModal video={selectedVideo} onClose={() => setSelectedVideo(null)} />}
     </div>
   );
 }
