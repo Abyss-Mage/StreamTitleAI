@@ -1,0 +1,87 @@
+name: streamtitle
+
+services:
+  app:
+    build: .
+    image: localhost/streamtitle:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://streamtitle:${POSTGRES_PASSWORD:?set it in .env}@db:5432/streamtitle?sslmode=disable
+      PORT: "3001"
+      TRUST_PROXY: "true" # the port below is only reachable from this machine, so visitors always come through the proxy
+    ports: ["127.0.0.1:${APP_PORT:-3001}:3001"]
+    networks: [default, database]
+    depends_on: [db]
+    healthcheck:
+      test: ["CMD", "/streamtitle", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+  db:
+    image: docker.io/library/postgres:16-alpine
+    restart: unless-stopped
+    environment: &database
+      POSTGRES_USER: streamtitle
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: streamtitle
+    volumes: ["database:/var/lib/postgresql/data"]
+    networks: [database]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+  # Writes ./backups/<date>.dump every 24 hours and keeps two weeks. Copy them to another machine too.
+  backup:
+    image: docker.io/library/postgres:16-alpine
+    restart: unless-stopped
+    environment: *database
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        umask 077
+        until pg_isready -q -h db -U streamtitle; do sleep 2; done
+        while true; do
+          file="/backups/$$(date -u +%Y-%m-%d_%H%M%S).dump"
+          if pg_dump -h db -U streamtitle -Fc streamtitle > "$$file.part"; then
+            mv "$$file.part" "$$file"
+            find /backups -name '*.dump' -mtime +14 -delete
+          else
+            echo "backup failed" >&2
+            rm -f "$$file.part"
+          fi
+          sleep 86400 & wait $$!
+        done
+    volumes: ["./backups:/backups"]
+    networks: [database]
+    depends_on: [db]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+  # HTTPS with automatic certificates. Start it with: docker compose --profile https up -d
+  # Leave it out when the machine already has a web server, and point that one at 127.0.0.1:3001.
+  caddy:
+    image: docker.io/library/caddy:2.11.9-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      CLIENT_URL: ${CLIENT_URL:?set it in .env}
+    command: ["sh", "-c", "printf '%s {\\n encode zstd gzip\\n reverse_proxy app:3001\\n}\\n' \"$$CLIENT_URL\" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile"]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy:/data"]
+    depends_on: [app]
+    mem_limit: 128m
+
+networks:
+  database:
+    internal: true # no way in from outside, and none out
+
+volumes:
+  database:
+  caddy:

@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { auth } from '@/firebase';
-import { signOut } from 'firebase/auth';
+import { useAuth } from './AuthProvider';
+import { api } from '@/lib/api';
 import { 
   Grid, Search, Clock, Settings, Zap, Coffee, 
   MessageSquare, LogOut, Sun, Moon, CreditCard, Activity,
@@ -20,6 +20,7 @@ interface SidebarProps {
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { setUser } = useAuth();
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark'); // only rendered in the browser, after sign-in
   
   // State
@@ -38,8 +39,14 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
-    localStorage.removeItem('apiToken');
+    try {
+      await api.post('/auth/logout');
+    } catch (err) {
+      console.error(err);
+      alert('You are still signed in: the server did not answer. Please try again.');
+      return;
+    }
+    setUser(null);
     router.push('/login');
   };
 

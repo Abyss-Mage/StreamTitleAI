@@ -115,3 +115,7 @@ serviceAccountKey.json
 
 # Stripe command-line tool: install it on your own machine
 stripe.exe
+
+# Go
+backend/streamtitle
+backups/

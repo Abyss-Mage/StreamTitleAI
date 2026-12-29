@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Send, User, Cpu, Loader, MessageSquare } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
 import { api, errorMessage, errorCode } from '@/lib/api';
-import { AVAILABLE_MODELS } from '@/lib/models';
+import { useModels } from '@/lib/useModels';
 
 // --- Types ---
 interface Message {
@@ -30,7 +30,7 @@ export default function CoachPage() {
   
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState('');
-  const [selectedModel, setSelectedModel] = useState(AVAILABLE_MODELS[0].id);
+  const { models, selectedModel, setSelectedModel } = useModels();
   
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -94,7 +94,7 @@ export default function CoachPage() {
             value={selectedModel} 
             onChange={(e) => setSelectedModel(e.target.value)}
           >
-            {AVAILABLE_MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
 
           <select 

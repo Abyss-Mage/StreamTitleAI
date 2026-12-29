@@ -42,10 +42,10 @@ export interface GeneratorResult {
   preferences?: { platform: string; language: string; descriptionLength: string; originalQuery: string };
 }
 
-// A saved generation. createdAt is empty for a moment until the server has set it.
+// A saved generation
 export interface HistoryItem extends GeneratorResult {
   id: string;
-  createdAt?: { toDate: () => Date } | null;
+  createdAt: string;
 }
 
 export interface DailyIdea {

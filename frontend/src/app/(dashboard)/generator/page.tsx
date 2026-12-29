@@ -3,12 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search, Copy, Layers, Monitor, Globe, User, Cpu, AlertCircle, Check, AlignLeft } from 'react-feather';
-import { useAuth } from '@/components/AuthProvider';
 import { api, errorMessage } from '@/lib/api';
-import { AVAILABLE_MODELS } from '@/lib/models';
+import { useModels } from '@/lib/useModels';
 import type { GeneratorResult } from '@/types';
-import { addDoc, collection, serverTimestamp } from "firebase/firestore"; 
-import { db } from '@/firebase';
 
 // --- Types ---
 interface UserProfile {
@@ -27,7 +24,6 @@ function readSavedItem(): GeneratorResult | null {
 
 export default function GeneratorPage() {
   const searchParams = useSearchParams(); // the daily idea links here with ?game=
-  const { user } = useAuth();
   const [result, setResult] = useState(readSavedItem);
   const [gameName, setGameName] = useState(result?.preferences?.originalQuery || result?.game || searchParams.get('game') || '');
   const [isLoading, setIsLoading] = useState(false);
@@ -39,7 +35,7 @@ export default function GeneratorPage() {
   const [language, setLanguage] = useState('English');
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState('');
-  const [selectedModel, setSelectedModel] = useState(AVAILABLE_MODELS[0].id);
+  const { models, selectedModel, setSelectedModel } = useModels();
   const [resultNote, setResultNote] = useState<string | null>(result && 'From your history');
 
   useEffect(() => { sessionStorage.removeItem('loadItem'); }, []); // shown once, see readSavedItem
@@ -80,16 +76,9 @@ export default function GeneratorPage() {
       
       const newResult = response.data;
       setResult(newResult);
-      setResultNote(AVAILABLE_MODELS.find(m => m.id === selectedModel)?.name || null);
+      setResultNote(models.find(m => m.id === selectedModel)?.name || null);
 
-      // Save to History in Firebase. The result is on screen, so do not hold it up or call it a failure.
-      if (user) {
-        addDoc(collection(db, 'history'), { ...newResult, uid: user.uid, createdAt: serverTimestamp() })
-          .catch((err) => {
-            console.error(err);
-            setError('Your content is ready, but it could not be saved to your history.');
-          });
-      }
+      if (!newResult.saved) setError('Your content is ready, but it could not be saved to your history.');
 
     } catch (err) {
       setError(errorMessage(err, 'Something went wrong. Please try again.'));
@@ -166,7 +155,7 @@ export default function GeneratorPage() {
                   value={selectedModel} 
                   onChange={(e) => setSelectedModel(e.target.value)}
                 >
-                  {AVAILABLE_MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
               </div>
             </div>

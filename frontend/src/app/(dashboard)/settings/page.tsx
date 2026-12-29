@@ -30,7 +30,7 @@ const PLATFORMS = [
 type Platform = (typeof PLATFORMS)[number];
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,6 +119,16 @@ export default function SettingsPage() {
       setMessage({ type: 'error', text: errorMessage(err, `Could not disconnect ${platform.name}. Please try again.`) });
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleSignOutEverywhere = async () => {
+    if (!confirm('Sign out on all devices, including this one?')) return;
+    try {
+      await api.post('/auth/logout-all');
+      setUser(null);
+    } catch (err) {
+      setMessage({ type: 'error', text: errorMessage(err, 'Could not sign out. Please try again.') });
     }
   };
 
@@ -304,6 +314,17 @@ export default function SettingsPage() {
         ) : (
           <div className="text-center py-10 text-slate-500">Create a profile to get started.</div>
         )}
+      </div>
+
+      {/* Account */}
+      <div className="bg-surface border border-border backdrop-blur-md rounded-2xl p-6 shadow-xl flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-slate-100">Account</h2>
+          <p className="text-sm text-slate-400 truncate">{user?.email}</p>
+        </div>
+        <button onClick={handleSignOutEverywhere} className="px-4 py-2 border border-border hover:border-red-500 text-slate-300 text-sm font-bold rounded-lg transition-colors">
+          Sign out on all devices
+        </button>
       </div>
     </div>
   );

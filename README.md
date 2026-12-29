@@ -7,7 +7,7 @@
 
 **StreamTitle.AI** is a full-stack, AI-driven application designed to empower content creators across **YouTube, Twitch, and Kick**.
 
-Built with **Next.js**, **Node.js**, **Firebase**, and AI models through **OpenRouter**, the platform has evolved from a simple generator into a secure, data-connected ecosystem. It provides AI-powered tools for SEO, content generation, and analytics, allowing creators to optimize their content, discover new trends, and analyze their performance.
+Self-hosted, built with **Next.js**, **Go**, **PostgreSQL**, and AI models through **OpenRouter**, the platform has evolved from a simple generator into a secure, data-connected ecosystem. It provides AI-powered tools for SEO, content generation, and analytics, allowing creators to optimize their content, discover new trends, and analyze their performance.
 
 ### 🚀 Core Differentiators
 
@@ -25,27 +25,30 @@ While our primary competitor (VidIq) focuses only on YouTube, StreamTitle.AI is 
 | Component | Technology |
 | :--- | :--- |
 | **Frontend** | Next.js (App Router) + React 19, Tailwind CSS, Axios, Recharts |
-| **Backend** | Node.js + Express |
-| **AI Engine** | OpenRouter (GPT-OSS, Gemini, DeepSeek, Llama) |
-| **Database** | Firebase Firestore & Firebase Storage |
-| **Authentication** | Firebase Auth (Email, Google) + Custom JWTs |
+| **Backend** | Go (standard library web server), one program that also serves the website |
+| **AI Engine** | OpenRouter, models set with `AI_MODELS` |
+| **Database** | PostgreSQL 16 |
+| **Authentication** | Email and password (Argon2id) or Google, session cookies |
 | **External APIs** | Google (YouTube Data, YouTube Analytics), Twitch, Steam, Modrinth, CurseForge |
 | **Payments** | Stripe subscriptions |
-| **Security** | AES-256-GCM Token Encryption |
+| **Security** | AES-256-GCM token encryption, HttpOnly cookies, content security policy |
+| **Hosting** | Docker Compose or Podman, optional Caddy for HTTPS |
 
 -----
 
 ## 🏗️ Architecture
 
-### Secure Authentication Flow (Two-Token System)
+```plaintext
+browser ── HTTPS ── Caddy ── app (Go: website + /api/v1) ── PostgreSQL ── nightly backup
+                              └── OpenRouter, YouTube, Twitch, Stripe, mail
+```
 
-This project uses a secure, two-token system to manage user sessions and protect the backend API.
+### Signing in
 
-1.  **Firebase Login:** The user signs in on the React frontend using Firebase Authentication (Email/Google).
-2.  **Token Exchange:** The frontend receives a temporary Firebase ID Token. It immediately sends this token to the backend's `/api/v1/auth/exchange` endpoint.
-3.  **API JWT Issued:** The Express backend verifies the Firebase token with Firebase Admin, then signs and returns a custom, secure API JWT (1-hour expiry) containing the user's `uid`.
-4.  **Secure API Calls:** The React frontend stores this API JWT in `localStorage` and includes it in the `Authorization: Bearer <token>` header of all subsequent requests to protected API routes.
-5.  **Backend Verification:** The Express `verifyApiToken` middleware intercepts and validates the API JWT on every protected route, ensuring all requests are authenticated.
+1.  New accounts confirm their email address with a mailed link. Google accounts are confirmed by Google.
+2.  A session is a random value in an `HttpOnly`, `SameSite=Lax` cookie, valid for 30 days. The database stores only its hash.
+3.  Changes sent from other websites are refused. Login attempts are limited per visitor and per account.
+4.  Resetting the password or "Sign out on all devices" ends every session.
 
 -----
 
@@ -112,6 +115,14 @@ This project uses a secure, two-token system to manage user sessions and protect
 
 -----
 
+### ✅ V3.5: Self-Hosting
+
+  * [x] Go backend and PostgreSQL replace Node.js and Firebase
+  * [x] Own accounts: email confirmation, password reset, Google sign-in, sign out on all devices
+  * [x] One Compose file with HTTPS, backups and an app container without root rights
+
+-----
+
 ### 🟡 V4: Strategic Differentiation (Multi-Platform & Predictive AI)
 
   * [ ] **4.1. Universal Data Integration:**
@@ -139,138 +150,114 @@ This project uses a secure, two-token system to manage user sessions and protect
 
 -----
 
-## 🛠️ Getting Started
+## 🛠️ Self-hosting
 
-### Prerequisites
+### 1\. Install
 
-  * Node.js 22 or higher
-  * A Google Firebase project with Authentication (Email and Google) and Firestore
-  * An [OpenRouter](https://openrouter.ai) API key for the AI features
-  * Optional, each switches on its own feature: a Google Cloud project with the YouTube Data API v3 and YouTube Analytics API v2, a Twitch application, a Stripe account, a Gmail app password for the feedback form
-
-### 1\. Firebase
-
-1.  In Firebase Console > Project settings > Service accounts, generate a private key and save it as `backend/serviceAccountKey.json`. It is ignored by git: never commit it.
-2.  To use your own project, replace the `firebaseConfig` object in `frontend/src/firebase.ts`. These web keys are public by design. What protects the data is `firestore.rules`.
-3.  Publish the rules and the index the History page needs:
-    ```sh
-    npx firebase-tools deploy --only firestore --project your-project-id
-    ```
-    This replaces the rules the project has now, so compare them first.
-
-### 2\. Backend Setup
+You need a machine with Docker (or Podman) and Compose, and a domain that points to it.
 
 ```sh
-cd backend
-npm ci
-cp .env.example .env   # then fill it in, each value is explained in the file
-npm start
+cp .env.example .env      # then fill it in, each value is explained in the file
+mkdir -p backups
+docker compose --profile https up -d --build
 ```
 
-The server runs on `http://localhost:3001`. It refuses to start without `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the service account key. Features whose keys are missing answer "not configured".
+This starts the app, PostgreSQL, the backup and Caddy, which gets the HTTPS certificate by itself. If the machine already has a web server, leave out `--profile https` and forward the domain to `127.0.0.1:3001`. That server must set `X-Forwarded-For`.
 
-Register the redirect address (`http://localhost/settings` by default) in both the Google Cloud Console and the Twitch developer console.
+Features whose keys are missing answer "not configured". Without mail settings, confirmation and reset links are only written to the log (`docker compose logs app`): fine for a first try, not for real users.
 
-**Stripe:** create a monthly price and put its id in `STRIPE_PRICE_ID`. Add a webhook to `https://your-domain/api/v1/stripe/webhook` with the events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. For local tests, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and run `stripe listen --forward-to localhost:3001/api/v1/stripe/webhook`.
+**Stripe:** create a monthly price and put its id in `STRIPE_PRICE_ID`. Add a webhook to `https://your-domain/api/v1/stripe/webhook` with the events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`.
 
-### 3\. Frontend Setup
+### 2\. Update
 
 ```sh
+git pull && docker compose build --pull && docker compose up -d
+```
+
+### 3\. Backup and restore
+
+`backups/` gets a new file every 24 hours and keeps two weeks. Copy it to another machine, together with `.env`: without `TOKEN_ENCRYPTION_KEY` the YouTube and Twitch connections in it are unreadable. To restore, which **replaces the current data**:
+
+```sh
+docker compose stop app
+docker compose exec -T db pg_restore -U streamtitle -d streamtitle --clean --if-exists < backups/FILE.dump
+docker compose start app
+```
+
+### 4\. Development
+
+You need Go 1.26.12+, Node.js 22+ and a PostgreSQL, for example:
+
+```sh
+docker run -d --name st-dev -e POSTGRES_PASSWORD=dev -p 127.0.0.1:5432:5432 postgres:16-alpine
+
+cd backend
+export DATABASE_URL='postgres://postgres:dev@127.0.0.1:5432/postgres?sslmode=disable'
+export TOKEN_ENCRYPTION_KEY=$(openssl rand -hex 32) CLIENT_URL=http://localhost:3000
+go run .
+
 cd frontend
 npm ci
-npm run dev
+npm run dev               # http://localhost:3000, forwards /api to the Go server on port 3001
 ```
 
-The app runs on `http://localhost` (port 80). Linux only lets administrators use that port. To use another one, run `npx next dev -p 3000`, set `CLIENT_URL=http://localhost:3000` and both redirect addresses in `backend/.env`, and register the new redirect address with Google and Twitch.
-
-Next.js forwards all requests from `/api` to the backend. If it is not on `http://localhost:3001`, set `BACKEND_URL` in `frontend/.env.local` (see `frontend/.env.example`) before building: the address is fixed at build time.
-
-### 4\. Tests
+### 5\. Tests
 
 ```sh
-cd backend && npm test
+cd backend && TEST_DATABASE_URL="$DATABASE_URL" go test ./...    # fills the database with test data
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
-The backend tests use fakes and call no live service. Set `FIRESTORE_EMULATOR_HOST` to run them against the Firestore emulator.
+The backend tests use a real PostgreSQL and fakes for everything else, so they call no live service.
 
 -----
 
 ## 📡 API Endpoints Overview
 
-All routes are prefixed with `/api/v1` and (except for `/auth`) require a valid API JWT.
+All routes are prefixed with `/api/v1` and need a session cookie, except signing in and the Stripe webhook.
 
 | Method | Endpoint | Description | File |
 | :--- | :--- | :--- | :--- |
-| **POST** | `/auth/exchange` | Exchange a Firebase ID Token for a custom API JWT. | `auth.js` |
-| **POST** | `/auth/connect/:platform/start` | Get the consent page address for `youtube` or `twitch`. | `auth.js` |
-| **POST** | `/auth/connect/:platform` | Finish the connection with the `code` and `state` that came back. | `auth.js` |
-| **DELETE** | `/auth/connect/:platform` | Disconnect the account and withdraw its permission. | `auth.js` |
-| **GET** | `/youtube/connections` | Get the connection status for YouTube, Twitch, etc. | `youtube.js` |
-| **GET** | `/youtube/analytics` | Fetch 30-day total analytics for the connected channel. | `youtube.js` |
-| **GET** | `/youtube/analytics/growth` | Fetch 30-day *daily* subscriber growth for charts. | `youtube.js` |
-| **GET** | `/youtube/videos` | Get a list of the user's most recent 25 videos. | `youtube.js` |
-| **GET** | `/profile` | Get all Creator Profiles for the user. | `profile.js` |
-| **POST** | `/profile` | Create a new, blank Creator Profile. | `profile.js` |
-| **PUT** | `/profile/:id` | Update a specific Creator Profile. | `profile.js` |
-| **DELETE** | `/profile/:id` | Delete a specific Creator Profile. | `profile.js` |
-| **GET** | `/twitch/analytics` | Followers and live status of the connected Twitch channel. | `twitch.js` |
-| **GET** | `/stripe/plan` | The user's plan and today's usage. | `stripe.js` |
-| **POST** | `/stripe/create-checkout-session` | Start a Pro subscription. | `stripe.js` |
-| **POST** | `/stripe/bypass` | Redeem the beta access code. | `stripe.js` |
-| **POST** | `/stripe/webhook` | Called by Stripe, checked by signature instead of a JWT. | `stripe-webhook.js` |
-| **POST** | `/feedback` | Mail a message to the owner. | `feedback.js` |
-| **POST** | `/generate` | **Core AI:** Generate content for a new game. | `generate.js` |
-| **POST** | `/ai/optimize` | **Optimize AI:** Get suggestions for an existing video. | `ai.js` |
-| **POST** | `/ai/discover/outliers` | **Discover AI:** Get "outlier" video ideas for a topic. | `ai.js` |
-| **POST** | `/ai/discover/keywords` | **Discover AI:** Get SEO keywords and intent for a topic. | `ai.js` |
-| **POST** | `/ai/discover/competitor` | **Discover AI:** Find content gaps for a competitor (Pro). | `ai.js` |
-| **POST** | `/ai/coach` | Conversational AI mentor (Pro). | `ai.js` |
-| **GET** | `/ai/daily-idea` | One video idea per day, shared by all users. | `ai.js` |
+| **POST** | `/auth/register`, `/auth/verify` | Create an account and confirm its address. | `auth.go` |
+| **POST** | `/auth/login`, `/auth/logout`, `/auth/logout-all` | Start and end sessions. | `auth.go` |
+| **POST** | `/auth/forgot`, `/auth/reset` | Reset the password by mail. | `auth.go` |
+| **GET** | `/auth/google` | Sign in with Google. | `auth.go` |
+| **GET** | `/auth/me` | Who is signed in. | `auth.go` |
+| **POST** | `/auth/connect/:platform/start` | Get the consent page address for `youtube` or `twitch`. | `connections.go` |
+| **POST** | `/auth/connect/:platform` | Finish the connection with the `code` and `state` that came back. | `connections.go` |
+| **DELETE** | `/auth/connect/:platform` | Disconnect the account and withdraw its permission. | `connections.go` |
+| **GET** | `/youtube/connections` | Get the connection status for YouTube, Twitch, etc. | `connections.go` |
+| **GET** | `/youtube/analytics` | Fetch 30-day total analytics for the connected channel. | `connections.go` |
+| **GET** | `/youtube/analytics/growth` | Fetch 30-day *daily* subscriber growth for charts. | `connections.go` |
+| **GET** | `/youtube/videos` | Get a list of the user's most recent 25 videos. | `connections.go` |
+| **GET** | `/profile` | Get all Creator Profiles for the user. | `plan.go` |
+| **POST** | `/profile` | Create a new, blank Creator Profile. | `plan.go` |
+| **PUT** | `/profile/:id` | Update a specific Creator Profile. | `plan.go` |
+| **DELETE** | `/profile/:id` | Delete a specific Creator Profile. | `plan.go` |
+| **GET** | `/history` | The user's last 200 generations, saved by `/generate`. | `plan.go` |
+| **DELETE** | `/history` | Delete all of them. | `plan.go` |
+| **GET** | `/twitch/analytics` | Followers and live status of the connected Twitch channel. | `connections.go` |
+| **GET** | `/stripe/plan` | The user's plan and today's usage. | `plan.go` |
+| **POST** | `/stripe/create-checkout-session` | Start a Pro subscription. | `stripe.go` |
+| **POST** | `/stripe/bypass` | Redeem the beta access code. | `stripe.go` |
+| **POST** | `/stripe/webhook` | Called by Stripe, checked by signature instead of a session. | `stripe.go` |
+| **POST** | `/feedback` | Mail a message to the owner. | `mail.go` |
+| **POST** | `/generate` | **Core AI:** Generate content for a new game. | `ai.go` |
+| **POST** | `/ai/optimize` | **Optimize AI:** Get suggestions for an existing video. | `ai.go` |
+| **POST** | `/ai/discover/outliers` | **Discover AI:** Get "outlier" video ideas for a topic. | `ai.go` |
+| **POST** | `/ai/discover/keywords` | **Discover AI:** Get SEO keywords and intent for a topic. | `ai.go` |
+| **POST** | `/ai/discover/competitor` | **Discover AI:** Find content gaps for a competitor (Pro). | `ai.go` |
+| **POST** | `/ai/coach` | Conversational AI mentor (Pro). | `ai.go` |
+| **GET** | `/ai/models` | The AI models users can choose. | `ai.go` |
+| **GET** | `/ai/daily-idea` | One video idea per day, shared by all users. | `ai.go` |
 
 **Free plan:** 5 AI generations per day (generate, optimize, outliers and keywords count together, reset at midnight UTC) and 1 creator profile. **Pro:** no daily limit, any number of profiles, AI Coach and competitor analysis.
 
 -----
 
-## 🗄️ Firestore Data Structure
+## 🗄️ Data
 
-```plaintext
-users/
-  └── {uid}
-      ├── isPro: true
-      ├── plan: "beta_tester" (only with a beta code)
-      ├── subscriptionId, subscriptionStatus, stripeCustomerId
-      └── usage: { date: "2025-11-12", count: 3 }
-
-creatorProfiles/
-  └── {uid}/
-      └── profiles/
-          └── {profileId}
-              ├── name: "Main Channel"
-              ├── tone: "Funny, chaotic"
-              ├── voiceGuidelines: "Always use 🚀 emojis"
-              ├── bannedWords: ["boring"]
-              ├── defaultCTAs: ["https://discord.gg/server"]
-              └── logoUrl: "https://i.imgur.com/logo.png"
-
-connections/
-  └── {uid}/
-      └── youtube/ (and twitch/)
-          └── tokens
-              ├── channelId: "UC..."
-              ├── channelName: "Creator Name"
-              ├── refreshToken: "AES-256 Encrypted Token"
-              └── ...
-
-history/
-  └── {docId}
-      ├── uid: "user-firebase-uid"
-      ├── game: "Elden Ring"
-      ├── platformTitle: "🔥 I Finally Beat Malenia..."
-      ├── platformDescription: "..."
-      ├── platformTags: ["elden ring", "malenia", ...]
-      └── createdAt: "2025-11-12T14:00Z"
-```
+The tables are described in [`backend/schema.sql`](backend/schema.sql), which runs at every start.
 
 -----
 
@@ -284,6 +271,6 @@ history/
 3.  **Code Reviews:**
     PRs must be reviewed by one lead dev before merging.
 4.  **Environment:**
-    Copy `.env.example` → `.env.local` for frontend, `.env` for backend. Commit `package-lock.json` changes.
+    Copy `.env.example` to `.env`, never commit it. Commit `package-lock.json` and `go.sum` changes.
 5.  **Testing:**
-    Run `npm test` in `backend/` before PR submission.
+    Run the backend and frontend tests above before PR submission.

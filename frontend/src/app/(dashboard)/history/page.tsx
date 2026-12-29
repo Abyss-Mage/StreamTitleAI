@@ -2,14 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { collection, query, where, orderBy, getDocs, deleteDoc } from 'firebase/firestore';
-import { db } from '@/firebase';
-import { useAuth } from '@/components/AuthProvider';
+import { api } from '@/lib/api';
 import type { HistoryItem } from '@/types';
 import { Clock, Youtube, Monitor, AlertTriangle } from 'react-feather';
 
 export default function HistoryPage() {
-  const { user } = useAuth();
   const router = useRouter();
   const [error, setError] = useState('');
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -17,15 +14,8 @@ export default function HistoryPage() {
 
   useEffect(() => {
     const fetchHistory = async () => {
-      if (!user) return;
       try {
-        const q = query(
-          collection(db, 'history'), 
-          where("uid", "==", user.uid),
-          orderBy("createdAt", "desc")
-        );
-        const snap = await getDocs(q);
-        setHistory(snap.docs.map(d => ({ ...d.data(), id: d.id } as HistoryItem)));
+        setHistory((await api.get<HistoryItem[]>('/history')).data);
       } catch (err) {
         console.error(err);
         setError('Could not load your history. Please try again later.');
@@ -34,7 +24,7 @@ export default function HistoryPage() {
       }
     };
     fetchHistory();
-  }, [user]);
+  }, []);
 
   // The generator page picks this up and shows the saved result
   const openItem = (item: HistoryItem) => {
@@ -46,13 +36,11 @@ export default function HistoryPage() {
     if (!confirm("Clear all history?")) return;
     setError('');
     try {
-      const q = query(collection(db, 'history'), where("uid", "==", user?.uid));
-      const snap = await getDocs(q);
-      await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+      await api.delete('/history');
       setHistory([]);
     } catch (err) {
       console.error(err);
-      setError('Could not clear all of your history. Please try again.');
+      setError('Could not clear your history. Please try again.');
     }
   };
 
@@ -90,7 +78,7 @@ export default function HistoryPage() {
                   </div>
                 </div>
                 <span className="text-xs font-mono text-slate-500 bg-black/20 px-2 py-1 rounded">
-                  {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleDateString() : 'Just now'}
+                  {new Date(item.createdAt).toLocaleDateString()}
                 </span>
               </div>
             </button>
