@@ -1,170 +1,112 @@
 // backend/routes/ai.js
 const express = require('express');
 const { db } = require('../config/firebase');
-const { 
-  mainModel, 
-  optimizePrompt, 
-  outliersPrompt, 
-  keywordsPrompt, 
-  competitorPrompt, 
+const {
+  askAI,
+  askForJson,
+  SHAPES,
+  optimizePrompt,
+  outliersPrompt,
+  keywordsPrompt,
+  competitorPrompt,
   coachPrompt,
   dailyIdeaPrompt
 } = require('../config/ai');
+const { httpError } = require('../utils/httpError');
+const { metered, requirePro } = require('../utils/plan');
+const { getProfile } = require('../utils/profile');
 const aiRouter = express.Router();
 
-// Helper to get profile
-async function getProfile(uid, profileId) {
-  if (!profileId) return {};
-  const doc = await db.collection('creatorProfiles').doc(uid).collection('profiles').doc(profileId).get();
-  return doc.exists ? doc.data() : {};
+function readTopic(body) {
+  if (typeof body.topic !== 'string' || !body.topic.trim() || body.topic.length > 200) {
+    throw httpError(400, 'Please enter a topic of at most 200 characters.');
+  }
+  return body.topic.trim();
 }
 
 // Optimize
-aiRouter.post('/optimize', async (req, res) => {
-  try {
-    const { videoDetails, profileId, model } = req.body;
-    const creatorProfile = await getProfile(req.user.uid, profileId);
+aiRouter.post('/optimize', metered(async (req, res) => {
+  const { videoDetails, profileId, model } = req.body;
+  const { title, description = '', tags = [] } = videoDetails?.snippet || {};
+  if (typeof title !== 'string' || !title) throw httpError(400, 'Please choose a video.');
 
-    const chat = mainModel.startChat({
-      history: [{ role: "user", parts: [{ text: optimizePrompt }] }],
-      generationConfig: { maxOutputTokens: 8192 },
-      model: model
-    });
-
-    const result = await chat.sendMessage(JSON.stringify({ videoDetails, creatorProfile }));
-    const match = result.response.text().match(/\{[\s\S]*\}/);
-    res.json(JSON.parse(match[0]));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+  const creatorProfile = await getProfile(req.user.uid, profileId);
+  res.json(await askForJson({
+    prompt: optimizePrompt,
+    shape: SHAPES.optimize,
+    input: { video: { title, description, tags, statistics: videoDetails.statistics }, creatorProfile },
+    model,
+    maxTokens: 8192,
+  }));
+}));
 
 // Discover: Outliers
-aiRouter.post('/discover/outliers', async (req, res) => {
-  try {
-    const { topic, profileId, model } = req.body;
-    const creatorProfile = await getProfile(req.user.uid, profileId);
-
-    const chat = mainModel.startChat({
-      history: [{ role: "user", parts: [{ text: outliersPrompt }] }],
-      model: model
-    });
-
-    const result = await chat.sendMessage(JSON.stringify({ topic, creatorProfile }));
-    const match = result.response.text().match(/\{[\s\S]*\}/);
-    res.json(JSON.parse(match[0]));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+aiRouter.post('/discover/outliers', metered(async (req, res) => {
+  const { profileId, model } = req.body;
+  const topic = readTopic(req.body);
+  const creatorProfile = await getProfile(req.user.uid, profileId);
+  res.json(await askForJson({ prompt: outliersPrompt, shape: SHAPES.outliers, input: { topic, creatorProfile }, model }));
+}));
 
 // Discover: Keywords
-aiRouter.post('/discover/keywords', async (req, res) => {
-  try {
-    const { topic, profileId, model } = req.body;
-    const creatorProfile = await getProfile(req.user.uid, profileId);
+aiRouter.post('/discover/keywords', metered(async (req, res) => {
+  const { profileId, model } = req.body;
+  const topic = readTopic(req.body);
+  const creatorProfile = await getProfile(req.user.uid, profileId);
+  res.json(await askForJson({ prompt: keywordsPrompt, shape: SHAPES.keywords, input: { topic, creatorProfile }, model }));
+}));
 
-    const chat = mainModel.startChat({
-      history: [{ role: "user", parts: [{ text: keywordsPrompt }] }],
-      model: model
-    });
-
-    const result = await chat.sendMessage(JSON.stringify({ topic, creatorProfile }));
-    const match = result.response.text().match(/\{[\s\S]*\}/);
-    res.json(JSON.parse(match[0]));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+// Discover: Competitor (Pro)
+aiRouter.post('/discover/competitor', requirePro, async (req, res) => {
+  const { profileId, model } = req.body;
+  const competitorTopic = readTopic(req.body);
+  const creatorProfile = await getProfile(req.user.uid, profileId);
+  res.json(await askForJson({ prompt: competitorPrompt, shape: SHAPES.competitor, input: { competitorTopic, creatorProfile }, model }));
 });
 
-// Discover: Competitor
-aiRouter.post('/discover/competitor', async (req, res) => {
-  try {
-    const { topic, profileId, model } = req.body;
-    const creatorProfile = await getProfile(req.user.uid, profileId);
-
-    const chat = mainModel.startChat({
-      history: [{ role: "user", parts: [{ text: competitorPrompt }] }],
-      model: model
-    });
-
-    const result = await chat.sendMessage(JSON.stringify({ competitorTopic: topic, creatorProfile }));
-    const match = result.response.text().match(/\{[\s\S]*\}/);
-    res.json(JSON.parse(match[0]));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+// Coach (Pro)
+aiRouter.post('/coach', requirePro, async (req, res) => {
+  const { messages, profileId, model } = req.body;
+  if (!Array.isArray(messages) || !messages.length || messages.some((m) => typeof m?.text !== 'string' || m.text.length > 20000)) {
+    throw httpError(400, 'Please write a message.');
   }
+  const creatorProfile = await getProfile(req.user.uid, profileId);
+
+  const reply = await askAI({
+    prompt: coachPrompt,
+    messages: [
+      { role: 'user', content: `creatorProfile: ${JSON.stringify(creatorProfile)}` },
+      ...messages.slice(-20).map((m) => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text })),
+    ],
+    model,
+  });
+  res.json({ reply });
 });
 
-// Coach
-aiRouter.post('/coach', async (req, res) => {
-  try {
-    const { messages, profileId, model } = req.body;
-    const creatorProfile = await getProfile(req.user.uid, profileId);
+// Daily Idea (one per day for everybody, stored after the first request)
+let pendingIdea = null;
 
-    // Map history for adapter
-    const formattedHistory = messages.map(msg => ({
-      role: msg.role === 'ai' ? 'model' : 'user',
-      parts: [{ text: msg.text }]
-    }));
+async function createDailyIdea(docRef, date) {
+  console.log(`[StreamTitle.AI] Generating new daily idea for ${date}...`);
+  const idea = await askForJson({
+    prompt: dailyIdeaPrompt,
+    shape: SHAPES.dailyIdea,
+    input: { request: "Generate today's trend.", date },
+    model: 'google/gemini-2.0-flash-exp:free' // Use a fast, free model for this background task
+  });
+  await docRef.set({ ...idea, date, generatedAt: new Date().toISOString() });
+  return idea;
+}
 
-    const chat = mainModel.startChat({
-      history: [
-        { role: "user", parts: [{ text: `System: ${coachPrompt}\nProfile: ${JSON.stringify(creatorProfile)}` }] },
-        { role: "model", parts: [{ text: "Ready." }] },
-        ...formattedHistory.slice(0, -1)
-      ],
-      model: model
-    });
-
-    const lastMsg = messages[messages.length - 1].text;
-    const result = await chat.sendMessage(lastMsg);
-    res.json({ reply: result.response.text() });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Daily Idea (with caching)
 aiRouter.get('/daily-idea', async (req, res) => {
-  try {
-    // 1. Define Today's ID (YYYY-MM-DD)
-    const today = new Date().toISOString().split('T')[0];
-    const docRef = db.collection('daily_trends').doc(today);
-    
-    // 2. Check Cache
-    const doc = await docRef.get();
-    if (doc.exists) {
-      return res.json(doc.data());
-    }
+  const today = new Date().toISOString().split('T')[0];
+  const docRef = db.collection('daily_trends').doc(today);
+  const doc = await docRef.get();
+  if (doc.exists) return res.json(doc.data());
 
-    // 3. Generate if missing
-    console.log(`[StreamTitle.AI] Generating new daily idea for ${today}...`);
-    const chat = mainModel.startChat({
-      history: [{ role: "user", parts: [{ text: dailyIdeaPrompt }] }],
-      model: 'google/gemini-2.0-flash-exp:free' // Use a fast, free model for this background task
-    });
-
-    const result = await chat.sendMessage("Generate today's trend.");
-    const match = result.response.text().match(/\{[\s\S]*\}/);
-    
-    if (!match) throw new Error("Failed to parse AI response");
-    
-    const ideaData = JSON.parse(match[0]);
-    
-    // 4. Save to Firestore
-    await docRef.set({
-      ...ideaData,
-      date: today,
-      generatedAt: new Date().toISOString()
-    });
-
-    res.json(ideaData);
-
-  } catch (error) {
-    console.error("Daily Idea Error:", error);
-    res.status(500).json({ error: "Failed to fetch daily idea" });
-  }
+  // Requests that arrive together wait for the same answer
+  pendingIdea ??= createDailyIdea(docRef, today).finally(() => { pendingIdea = null; });
+  res.json(await pendingIdea);
 });
 
 module.exports = aiRouter;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import axios from 'axios';
+import { api, errorMessage } from '@/lib/api';
 import { TrendingUp, Search, Loader, AlertCircle, Copy, Check } from 'react-feather';
 
 interface Idea {
@@ -21,16 +21,13 @@ export default function OutliersTab() {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
-    const token = localStorage.getItem('apiToken');
 
     try {
-      const response = await axios.post('/api/v1/ai/discover/outliers', 
-        { topic },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.post('/ai/discover/outliers', 
+        { topic });
       setResults(response.data);
     } catch (err) {
-      setError("Failed to generate ideas. Please try again.");
+      setError(errorMessage(err, 'Failed to generate ideas. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -48,11 +45,13 @@ export default function OutliersTab() {
         Find non-obvious, high-potential video ideas. The AI suggests unique angles matching your profile.
       </p>
 
-      <form onSubmit={handleSubmit} className="flex gap-4">
+      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
           <input
             type="text"
+            aria-label="Game or topic"
+            maxLength={200}
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Enter a game or topic (e.g., Minecraft, Elden Ring)..."
@@ -63,7 +62,7 @@ export default function OutliersTab() {
         <button 
           type="submit" 
           disabled={isLoading}
-          className="px-6 bg-primary hover:bg-violet-500 text-white font-bold rounded-xl shadow-lg shadow-violet-500/20 transition-all disabled:opacity-50 flex items-center gap-2"
+          className="px-6 py-3 justify-center bg-primary hover:bg-violet-500 text-white font-bold rounded-xl shadow-lg shadow-violet-500/20 transition-all disabled:opacity-50 flex items-center gap-2"
         >
           {isLoading ? <Loader className="animate-spin" size={20} /> : <TrendingUp size={20} />}
           Find Ideas
@@ -71,7 +70,7 @@ export default function OutliersTab() {
       </form>
 
       {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl flex items-center gap-2">
+        <div role="alert" className="p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl flex items-center gap-2">
           <AlertCircle size={20} /> {error}
         </div>
       )}
@@ -95,6 +94,7 @@ export default function OutliersTab() {
                 </div>
                 <button 
                   onClick={() => handleCopy(idea.title, index)}
+                  aria-label="Copy title"
                   className="p-2 hover:bg-white/10 rounded-lg text-slate-400 hover:text-white transition-colors"
                 >
                   {copiedIndex === index ? <Check size={18} className="text-green-400" /> : <Copy size={18} />}
@@ -107,7 +107,7 @@ export default function OutliersTab() {
                 </div>
                 <div>
                   <span className="text-xs font-bold text-slate-500 uppercase mb-1 block">The Hook (First 10s)</span>
-                  <p className="text-slate-300 text-sm italic leading-relaxed">"{idea.hook}"</p>
+                  <p className="text-slate-300 text-sm italic leading-relaxed">&quot;{idea.hook}&quot;</p>
                 </div>
               </div>
             </div>

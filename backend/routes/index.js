@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const { verifyApiToken } = require('../middleware/auth');
+const { rateLimit } = require('../middleware/rateLimit');
 
 // --- Import Routers ---
 const authRoutes = require('./auth');
@@ -17,11 +18,14 @@ router.use('/auth', authRoutes);
 // --- Protected Routes ---
 // All routes below this require a valid API token
 router.use(verifyApiToken);
+router.use(rateLimit({ windowMs: 60_000, max: 120 }));
 
 router.use('/profile', profileRoutes);
 router.use('/youtube', youtubeRoutes);
-router.use('/generate', generateRoutes); // This will mount POST / as /api/v1/generate
-router.use('/ai', aiRoutes); // <-- 2. MOUNT THE AI ROUTER
+// Shared by both, so "unlimited" plans cannot flood the AI service either
+const aiLimit = rateLimit({ windowMs: 60_000, max: 20 });
+router.use('/generate', aiLimit, generateRoutes); // This will mount POST / as /api/v1/generate
+router.use('/ai', aiLimit, aiRoutes); // <-- 2. MOUNT THE AI ROUTER
 
 // A simple test route for protected access
 router.get('/test', (req, res) => {

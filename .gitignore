@@ -9,7 +9,6 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-package-lock.json
 .env
 .env.local
 .env.development.local
@@ -85,6 +84,7 @@ functions/node_modules/
 # (Ignore any personal config files or API keys)
 config/*.local.json
 .env.*
+!.env.example
 .envrc
 
 # --- Misc ---
@@ -112,3 +112,6 @@ Thumbs.db
 
 # --- Others ---
 serviceAccountKey.json
+
+# Stripe command-line tool: install it on your own machine
+stripe.exe

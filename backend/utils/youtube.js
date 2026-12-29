@@ -2,57 +2,66 @@
 const { google } = require('googleapis');
 const { db } = require('../config/firebase');
 const { decrypt } = require('./crypto');
+const { httpError } = require('./httpError');
+const { CLIENT_URL } = require('../config/client');
 
-// --- NEW V2: YouTube OAuth Config ---
-const YOUTUBE_CLIENT_ID = process.env.YOUTUBE_CLIENT_ID;
-const YOUTUBE_CLIENT_SECRET = process.env.YOUTUBE_CLIENT_SECRET;
-const YOUTUBE_REDIRECT_URI = process.env.YOUTUBE_REDIRECT_URI;
+const { YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET } = process.env;
+const YOUTUBE_REDIRECT_URI = process.env.YOUTUBE_REDIRECT_URI || `${CLIENT_URL}/settings`;
+const SCOPES = [
+  'https://www.googleapis.com/auth/youtube.force-ssl',
+  'https://www.googleapis.com/auth/yt-analytics.readonly',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
+];
 
-if (!YOUTUBE_REDIRECT_URI) {
-  console.error("CRITICAL ERROR: 'YOUTUBE_REDIRECT_URI' is not set in your .env file.");
-  throw new Error('YOUTUBE_REDIRECT_URI is not set. Please check your .env file.');
+google.options({ timeout: 15000 });
+
+const tokensRef = (uid) => db.collection('connections').doc(uid).collection('youtube').doc('tokens');
+
+function newOAuthClient() {
+  if (!YOUTUBE_CLIENT_ID || !YOUTUBE_CLIENT_SECRET) throw httpError(503, 'YouTube is not configured on this server.');
+  return new google.auth.OAuth2(YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REDIRECT_URI);
 }
+
+// prompt=consent: without it Google sends the refresh token only the first time, and reconnecting fails.
+const getYouTubeAuthUrl = (state) => newOAuthClient().generateAuthUrl({
+  access_type: 'offline', prompt: 'consent select_account', scope: SCOPES, state,
+});
 
 // --- NEW V2: YouTube OAuth Client Helper ---
 async function getAuthenticatedYouTubeClient(uid) {
+  const oauth2Client = newOAuthClient();
+
   // 1. Get the user's stored refresh token
-  const tokenRef = db.collection('connections').doc(uid).collection('youtube').doc('tokens');
-  const tokenDoc = await tokenRef.get();
-  
-  if (!tokenDoc.exists) {
-    throw new Error('User has no YouTube connection.');
+  const tokenDoc = await tokensRef(uid).get();
+  if (!tokenDoc.exists) throw httpError(404, 'YouTube is not connected.', 'not_connected');
+  const expired = () => httpError(409, 'Your YouTube connection has expired. Please connect it again in Settings.', 'reconnect');
+
+  try {
+    oauth2Client.setCredentials({ refresh_token: decrypt(tokenDoc.data().refreshToken) });
+  } catch {
+    throw expired();
   }
-  
-  const encryptedRefreshToken = tokenDoc.data().refreshToken;
-  const refreshToken = decrypt(encryptedRefreshToken);
 
-  // 2. Create an OAuth2 client
-  const oauth2Client = new google.auth.OAuth2(
-    YOUTUBE_CLIENT_ID,
-    YOUTUBE_CLIENT_SECRET,
-    YOUTUBE_REDIRECT_URI
-  );
-
-  // 3. Set the refresh token
-  oauth2Client.setCredentials({
-    refresh_token: refreshToken
-  });
-
-  // 4. Get a new access token
-  const { token: newAccessToken } = await oauth2Client.getAccessToken();
-  
-  // 5. Set the new access token on the client
-  oauth2Client.setCredentials({
-    access_token: newAccessToken
-  });
-
+  // 2. Get a new access token
+  try {
+    const { token } = await oauth2Client.getAccessToken();
+    oauth2Client.setCredentials({ access_token: token });
+  } catch (error) {
+    // Google's answer when the user removed our access, changed their password, or the token got too old
+    if (error.response?.data?.error === 'invalid_grant') throw expired();
+    throw error;
+  }
   return oauth2Client;
 }
 
+const revokeYouTube = async (data) => newOAuthClient().revokeToken(decrypt(data.refreshToken));
+
 module.exports = {
-  getAuthenticatedYouTubeClient,
   google,
-  YOUTUBE_CLIENT_ID,
-  YOUTUBE_CLIENT_SECRET,
-  YOUTUBE_REDIRECT_URI
+  tokensRef,
+  newOAuthClient,
+  getYouTubeAuthUrl,
+  getAuthenticatedYouTubeClient,
+  revokeYouTube,
 };

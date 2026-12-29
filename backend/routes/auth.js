@@ -2,129 +2,117 @@
 const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
-const { admin, db } = require('../config/firebase');
+const { auth, FieldValue } = require('../config/firebase');
 const { JWT_SECRET, verifyApiToken } = require('../middleware/auth');
-const { 
-  google, 
-  YOUTUBE_CLIENT_ID, 
-  YOUTUBE_CLIENT_SECRET, 
-  YOUTUBE_REDIRECT_URI 
-} = require('../utils/youtube');
+const { rateLimit } = require('../middleware/rateLimit');
 const { encrypt } = require('../utils/crypto');
-const { getTwitchTokens, getTwitchUser } = require('../utils/twitch');
+const { httpError } = require('../utils/httpError');
+const { createState, checkState } = require('../utils/oauthState');
+const youtube = require('../utils/youtube');
+const twitch = require('../utils/twitch');
+
+const PROVIDERS = {
+  youtube: { authUrl: youtube.getYouTubeAuthUrl, tokensRef: youtube.tokensRef, revoke: youtube.revokeYouTube },
+  twitch: { authUrl: twitch.getTwitchAuthUrl, tokensRef: twitch.tokensRef, revoke: twitch.revokeTwitch },
+};
+
+function getProvider(name) {
+  if (!Object.hasOwn(PROVIDERS, name)) throw httpError(404, 'Unknown platform.');
+  return PROVIDERS[name];
+}
+
+function readCode(req, provider) {
+  const { code, state } = req.body;
+  if (typeof code !== 'string' || !code) throw httpError(400, 'No authorization code provided.');
+  checkState(state, provider, req.user.uid);
+  return code;
+}
 
 // --- V2: Auth Exchange Endpoint ---
 // POST /api/v1/auth/exchange
-router.post('/exchange', async (req, res) => {
+router.post('/exchange', rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+  const idToken = req.body.token;
+  if (typeof idToken !== 'string' || !idToken) throw httpError(400, 'Firebase token is required');
+
+  let decodedToken;
   try {
-    const idToken = req.body.token;
-    if (!idToken) {
-      return res.status(400).send('Firebase token is required');
-    }
-    const decodedToken = await admin.auth().verifyIdToken(idToken);
-    const { uid, email } = decodedToken;
-    const apiTokenPayload = { uid, email };
-    const apiToken = jwt.sign(apiTokenPayload, JWT_SECRET, { expiresIn: '1h' });
-    res.json({ apiToken });
+    decodedToken = await auth.verifyIdToken(idToken);
   } catch (error) {
-    console.error('Error during token exchange:', error);
-    res.status(401).send('Authentication failed.');
+    console.error('Error during token exchange:', error.message);
+    // Firebase names the "Firebase ID token" when the token is wrong. Anything else, such as not reaching
+    // Google for its public keys, uses the same error code but is no reason to sign the user out.
+    if (!error.message.includes('Firebase ID token')) {
+      throw httpError(503, 'Sign-in is not available right now. Please try again.');
+    }
+    throw httpError(401, 'Authentication failed.');
   }
+  const { uid, email } = decodedToken;
+  res.json({ apiToken: jwt.sign({ uid, email }, JWT_SECRET, { expiresIn: '1h' }) });
+});
+
+router.use('/connect', verifyApiToken, rateLimit({ windowMs: 60_000, max: 20 }));
+
+// POST /api/v1/auth/connect/:provider/start
+// Returns the address of the Google or Twitch consent page
+router.post('/connect/:provider/start', (req, res) => {
+  const { provider } = req.params;
+  res.json({ url: getProvider(provider).authUrl(createState(provider, req.user.uid)) });
 });
 
 // POST /api/v1/auth/connect/youtube
-// This route MUST be protected so we know which user (req.user.uid) to associate the tokens with.
-router.post('/connect/youtube', verifyApiToken, async (req, res) => {
+router.post('/connect/youtube', async (req, res) => {
+  const { uid } = req.user;
+  const code = readCode(req, 'youtube');
+  const oauth2Client = youtube.newOAuthClient();
+
+  let tokens, channel;
   try {
-    const { code } = req.body;
-    const uid = req.user.uid;
-    if (!code) {
-      return res.status(400).send('No authorization code provided.');
-    }
-
-    const oauth2Client = new google.auth.OAuth2(
-      YOUTUBE_CLIENT_ID,
-      YOUTUBE_CLIENT_SECRET,
-      YOUTUBE_REDIRECT_URI
-    );
-
     // 1. Exchange the code for tokens
-    const { tokens } = await oauth2Client.getToken(code);
-    const { access_token, refresh_token, scope } = tokens;
-
-    if (!access_token || !refresh_token) {
-      return res.status(400).send('Failed to retrieve refresh token. Please re-auth and ensure you grant offline access.');
-    }
-
+    ({ tokens } = await oauth2Client.getToken(code));
     // 2. Get Channel Info
     oauth2Client.setCredentials(tokens);
-    const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
-    const channelResponse = await youtube.channels.list({
-      part: 'snippet',
-      mine: true,
-    });
-
-    const channel = channelResponse.data.items[0];
-    const channelId = channel.id;
-    const channelName = channel.snippet.title;
-
-    // 3. Encrypt and Save Tokens
-    const connectionRef = db.collection('connections').doc(uid).collection('youtube').doc('tokens');
-    
-    await connectionRef.set({
-      channelId: channelId,
-      channelName: channelName,
-      scope: scope,
-      accessToken: encrypt(access_token), // <-- Encrypted
-      refreshToken: encrypt(refresh_token), // <-- Encrypted
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    console.log(`[StreamTitle.AI] Successfully connected YouTube channel for user ${uid}`);
-    res.json({ success: true, channelName: channelName });
-
+    const channels = await youtube.google.youtube({ version: 'v3', auth: oauth2Client }).channels.list({ part: 'snippet', mine: true });
+    channel = channels.data.items?.[0];
   } catch (error) {
-    console.error("[StreamTitle.AI] Error connecting YouTube:", error.message);
-    res.status(500).send('Failed to connect YouTube account.');
+    console.error('[StreamTitle.AI] Error connecting YouTube:', error.message);
+    throw httpError(502, 'Google did not accept the connection. Please try again and allow all requested access.');
   }
+  if (!tokens.access_token || !tokens.refresh_token) {
+    throw httpError(400, 'Google did not grant offline access. Please try connecting again.');
+  }
+  if (!channel) throw httpError(400, 'This Google account has no YouTube channel.');
+
+  // 3. Encrypt and Save Tokens
+  await youtube.tokensRef(uid).set({
+    channelId: channel.id,
+    channelName: channel.snippet.title,
+    scope: tokens.scope || '',
+    accessToken: encrypt(tokens.access_token), // <-- Encrypted
+    refreshToken: encrypt(tokens.refresh_token), // <-- Encrypted
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  res.json({ success: true, channelName: channel.snippet.title });
 });
 
 // POST /api/v1/auth/connect/twitch
-router.post('/connect/twitch', verifyApiToken, async (req, res) => {
-  try {
-    const { code } = req.body;
-    const uid = req.user.uid;
+router.post('/connect/twitch', async (req, res) => {
+  const tokens = await twitch.getTwitchTokens(readCode(req, 'twitch'));
+  const channel = await twitch.getTwitchUser(tokens.access_token);
+  await twitch.saveTwitchTokens(req.user.uid, tokens, channel);
+  res.json({ success: true, channelName: channel.display_name });
+});
 
-    if (!code) return res.status(400).send('No code provided.');
-
-    // 1. Exchange Code for Tokens
-    const tokens = await getTwitchTokens(code);
-    const { access_token, refresh_token, scope } = tokens;
-
-    // 2. Get Channel Info
-    const userProfile = await getTwitchUser(access_token);
-    const channelId = userProfile.id;
-    const channelName = userProfile.display_name;
-
-    // 3. Encrypt and Save to Firestore
-    // Note: We save this in a sibling collection to YouTube
-    const connectionRef = db.collection('connections').doc(uid).collection('twitch').doc('tokens');
-
-    await connectionRef.set({
-      channelId: channelId,
-      channelName: channelName,
-      accessToken: encrypt(access_token),
-      refreshToken: encrypt(refresh_token),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    console.log(`[StreamTitle.AI] Connected Twitch for user ${uid}`);
-    res.json({ success: true, channelName });
-
-  } catch (error) {
-    console.error("Twitch Connect Error:", error);
-    res.status(500).send('Failed to connect Twitch account.');
+// DELETE /api/v1/auth/connect/:provider
+router.delete('/connect/:provider', async (req, res) => {
+  const { tokensRef, revoke } = getProvider(req.params.provider);
+  const ref = tokensRef(req.user.uid);
+  const doc = await ref.get();
+  await ref.delete();
+  if (doc.exists) {
+    // Our copy is gone either way; this also withdraws the permission at Google or Twitch.
+    await revoke(doc.data()).catch((error) => console.error(`Could not revoke ${req.params.provider} access:`, error.message));
   }
+  res.json({ success: true });
 });
 
 module.exports = router;

@@ -19,9 +19,11 @@ export interface Video {
   snippet: {
     title: string;
     description: string;
+    tags?: string[];
     thumbnails: {
       medium: { url: string };
       high: { url: string };
+      maxres?: { url: string };
     };
   };
   statistics: VideoStats;
@@ -37,4 +39,37 @@ export interface GeneratorResult {
     description: string;
     layers: Array<{ layer: number; type: string; content: string }>;
   };
+  preferences?: { platform: string; language: string; descriptionLength: string; originalQuery: string };
+}
+
+// A saved generation. createdAt is empty for a moment until the server has set it.
+export interface HistoryItem extends GeneratorResult {
+  id: string;
+  createdAt?: { toDate: () => Date } | null;
+}
+
+export interface DailyIdea {
+  game: string;
+  title: string;
+  idea: string;
+  difficulty?: string;
+}
+
+export interface YouTubeAnalytics {
+  channelTitle: string;
+  thumbnail?: string;
+  stats: {
+    views: number;
+    netSubs: number;
+    watchTimeHours: number;
+    likes: number;
+    totalSubscribers: number;
+    watchHours12Months: number;
+  };
+}
+
+export interface TwitchAnalytics {
+  channelTitle: string;
+  thumbnail?: string;
+  stats: { followers: number; isLive: boolean; currentViewers: number };
 }

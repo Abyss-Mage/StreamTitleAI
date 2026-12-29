@@ -1,7 +1,2 @@
-import type { NextConfig } from "next";
-
-const nextConfig: NextConfig = {
-  /* config options here */
-};
-
-export default nextConfig;
+// Next.js reads next.config.mjs first and ignores this file. It only passes the same settings on.
+export { default } from './next.config.mjs';

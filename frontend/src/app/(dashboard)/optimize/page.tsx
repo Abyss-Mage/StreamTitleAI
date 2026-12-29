@@ -1,28 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import axios from 'axios';
+import Link from 'next/link';
 import { Zap, Eye, ThumbsUp, AlertCircle } from 'react-feather';
 import OptimizeModal from '@/components/OptimizeModal';
 import { useAuth } from '@/components/AuthProvider';
-
-// --- Types ---
-interface Video {
-  id: string;
-  snippet: {
-    title: string;
-    description: string;
-    thumbnails: {
-      medium: { url: string };
-      high: { url: string };
-      maxres?: { url: string };
-    };
-  };
-  statistics: {
-    viewCount: string;
-    likeCount: string;
-  };
-}
+import { api, errorMessage } from '@/lib/api';
+import type { Video } from '@/types';
 
 export default function OptimizePage() {
   const { user } = useAuth();
@@ -36,14 +20,11 @@ export default function OptimizePage() {
       if (!user) return;
       setIsLoading(true);
       try {
-        const token = localStorage.getItem('apiToken');
-        const response = await axios.get('/api/v1/youtube/videos', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        const response = await api.get('/youtube/videos');
         setVideos(response.data.videos || []);
-      } catch (err: any) {
+      } catch (err) {
         console.error("Error fetching videos:", err);
-        setError("Failed to load videos. Check your YouTube connection in Settings.");
+        setError(errorMessage(err, 'Failed to load videos. Please try again.'));
       } finally {
         setIsLoading(false);
       }
@@ -52,7 +33,7 @@ export default function OptimizePage() {
   }, [user]);
 
   // Formatter
-  const fmt = (num: string) => new Intl.NumberFormat('en-US', { notation: "compact" }).format(Number(num));
+  const fmt = (num: string) => new Intl.NumberFormat('en-US', { notation: "compact" }).format(Number(num) || 0);
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
@@ -76,11 +57,12 @@ export default function OptimizePage() {
         <div className="p-6 bg-red-500/10 border border-red-500/20 rounded-2xl text-center text-red-400">
           <AlertCircle className="mx-auto mb-2" size={32} />
           <p>{error}</p>
+          <Link href="/settings" className="mt-3 inline-block font-bold underline">Open Settings</Link>
         </div>
       ) : videos.length === 0 ? (
         <div className="text-center py-20 bg-surface border border-border rounded-2xl">
           <h3 className="text-xl font-bold text-slate-300">No Videos Found</h3>
-          <p className="text-slate-500">Connect your YouTube channel in settings to see your content.</p>
+          <p className="text-slate-500">Videos you upload to your YouTube channel will appear here.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

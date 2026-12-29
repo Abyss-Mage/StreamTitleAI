@@ -28,13 +28,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         onClose={() => setIsMobileMenuOpen(false)} 
       />
 
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden">
         
         {/* Mobile Header */}
         <header className="md:hidden flex items-center justify-between p-4 border-b border-border bg-surface/50 backdrop-blur-md sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button 
               onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={isMobileMenuOpen}
               className="p-2 rounded-lg hover:bg-white/10 text-slate-300"
             >
               <Menu size={24} />

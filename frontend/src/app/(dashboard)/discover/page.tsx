@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Coffee, TrendingUp, Search, Users, BarChart } from 'react-feather';
 import OutliersTab from '@/components/discover/OutliersTab';
 import KeywordsTab from '@/components/discover/KeywordsTab';
@@ -8,16 +9,16 @@ import CompetitorsTab from '@/components/discover/CompetitorsTab';
 import SubscribersTab from '@/components/discover/SubscribersTab';
 
 const TABS = [
-  { id: 'outliers', label: 'Outliers', icon: TrendingUp, component: OutliersTab },
-  { id: 'keywords', label: 'Keywords', icon: Search, component: KeywordsTab },
-  { id: 'competitors', label: 'Competitors', icon: Users, component: CompetitorsTab },
-  { id: 'subscribers', label: 'Subscribers', icon: BarChart, component: SubscribersTab },
+  { id: 'outliers', label: 'Outliers', icon: TrendingUp },
+  { id: 'keywords', label: 'Keywords', icon: Search },
+  { id: 'competitors', label: 'Competitors', icon: Users },
+  { id: 'subscribers', label: 'Subscribers', icon: BarChart },
 ];
 
 export default function DiscoverPage() {
-  const [activeTab, setActiveTab] = useState('outliers');
-
-  const ActiveComponent = TABS.find(t => t.id === activeTab)?.component || OutliersTab;
+  // The home page links here with ?tab=keywords&topic=...
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'outliers');
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
@@ -41,6 +42,7 @@ export default function DiscoverPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
+              aria-pressed={isActive}
               className={`
                 flex items-center gap-2 px-6 py-3 rounded-t-lg font-semibold transition-all whitespace-nowrap
                 ${isActive 
@@ -58,7 +60,10 @@ export default function DiscoverPage() {
 
       {/* Content Area */}
       <div className="min-h-[400px]">
-        <ActiveComponent />
+        {activeTab === 'keywords' ? <KeywordsTab initialTopic={searchParams.get('topic') || ''} />
+          : activeTab === 'competitors' ? <CompetitorsTab />
+          : activeTab === 'subscribers' ? <SubscribersTab />
+          : <OutliersTab />}
       </div>
     </div>
   );

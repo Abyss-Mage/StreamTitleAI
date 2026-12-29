@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   createUserWithEmailAndPassword, 
@@ -9,7 +9,23 @@ import {
   signInWithPopup
 } from "firebase/auth";
 import { auth } from '@/firebase';
+import { useAuth } from '@/components/AuthProvider';
 import { Mail, Lock, LogIn, Monitor, AlertCircle } from 'react-feather';
+
+const LOGIN_ERRORS: Record<string, string> = {
+  'auth/invalid-credential': 'Wrong email or password.',
+  'auth/email-already-in-use': 'There is already an account with this email. Please log in instead.',
+  'auth/weak-password': 'Please choose a password of at least 6 characters.',
+  'auth/too-many-requests': 'Too many attempts. Please wait a few minutes.',
+  'auth/network-request-failed': 'No connection. Please check your internet and try again.',
+  'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups and try again.',
+  'auth/popup-closed-by-user': 'The Google window was closed before you signed in.',
+};
+
+function loginError(error: unknown) {
+  const code = (error as { code?: string }).code || '';
+  return LOGIN_ERRORS[code] || 'Sign-in failed. Please try again.';
+}
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -18,6 +34,12 @@ export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const { user } = useAuth();
+
+  // Only once the API token is there too, see AuthProvider
+  useEffect(() => {
+    if (user) router.replace('/home');
+  }, [user, router]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,10 +52,8 @@ export default function LoginPage() {
       } else {
         await createUserWithEmailAndPassword(auth, email, password);
       }
-      // Redirect happens automatically via AuthProvider, but we push just in case
-      router.push('/home');
-    } catch (err: any) {
-      setError(err.message.replace('Firebase: ', ''));
+    } catch (err) {
+      setError(loginError(err));
       setLoading(false);
     }
   };
@@ -44,9 +64,8 @@ export default function LoginPage() {
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
-      router.push('/home');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(loginError(err));
       setLoading(false);
     }
   };
@@ -68,6 +87,8 @@ export default function LoginPage() {
             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-primary transition-colors" size={20} />
             <input
               type="email"
+              aria-label="Email address"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email address"
@@ -80,6 +101,9 @@ export default function LoginPage() {
             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-primary transition-colors" size={20} />
             <input
               type="password"
+              aria-label="Password"
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
+              minLength={isLogin ? undefined : 6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password (6+ chars)"
@@ -89,8 +113,8 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
-              <AlertCircle size={16} />
+            <div role="alert" className="flex items-center gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+              <AlertCircle size={16} className="flex-shrink-0" />
               <span>{error}</span>
             </div>
           )}

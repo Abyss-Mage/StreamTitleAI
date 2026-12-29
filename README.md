@@ -7,7 +7,7 @@
 
 **StreamTitle.AI** is a full-stack, AI-driven application designed to empower content creators across **YouTube, Twitch, and Kick**.
 
-Built with **React**, **Node.js**, **Firebase**, and **Gemini 2.5**, the platform has evolved from a simple generator into a secure, data-connected ecosystem. It provides AI-powered tools for SEO, content generation, and analytics, allowing creators to optimize their content, discover new trends, and analyze their performance.
+Built with **Next.js**, **Node.js**, **Firebase**, and AI models through **OpenRouter**, the platform has evolved from a simple generator into a secure, data-connected ecosystem. It provides AI-powered tools for SEO, content generation, and analytics, allowing creators to optimize their content, discover new trends, and analyze their performance.
 
 ### 🚀 Core Differentiators
 
@@ -24,13 +24,14 @@ While our primary competitor (VidIq) focuses only on YouTube, StreamTitle.AI is 
 
 | Component | Technology |
 | :--- | :--- |
-| **Frontend** | React 19 + Vite, React Router, Axios, Recharts |
+| **Frontend** | Next.js (App Router) + React 19, Tailwind CSS, Axios, Recharts |
 | **Backend** | Node.js + Express |
-| **AI Engine** | Google Gemini 2.5 Flash |
+| **AI Engine** | OpenRouter (GPT-OSS, Gemini, DeepSeek, Llama) |
 | **Database** | Firebase Firestore & Firebase Storage |
 | **Authentication** | Firebase Auth (Email, Google) + Custom JWTs |
-| **External APIs** | Google (YouTube Data, YouTube Analytics) |
-| **Security** | AES-256 Token Encryption |
+| **External APIs** | Google (YouTube Data, YouTube Analytics), Twitch, Steam, Modrinth, CurseForge |
+| **Payments** | Stripe subscriptions |
+| **Security** | AES-256-GCM Token Encryption |
 
 -----
 
@@ -142,69 +143,56 @@ This project uses a secure, two-token system to manage user sessions and protect
 
 ### Prerequisites
 
-  * Node.js (v18 or higher)
-  * A Google Firebase project (for Auth, Firestore, and Storage)
-  * Google Cloud project with:
-      * Gemini API enabled
-      * YouTube Data API v3 enabled
-      * YouTube Analytics API v2 enabled
+  * Node.js 22 or higher
+  * A Google Firebase project with Authentication (Email and Google) and Firestore
+  * An [OpenRouter](https://openrouter.ai) API key for the AI features
+  * Optional, each switches on its own feature: a Google Cloud project with the YouTube Data API v3 and YouTube Analytics API v2, a Twitch application, a Stripe account, a Gmail app password for the feedback form
 
-### 1\. Backend Setup
+### 1\. Firebase
 
-1.  Navigate to the backend directory:
+1.  In Firebase Console > Project settings > Service accounts, generate a private key and save it as `backend/serviceAccountKey.json`. It is ignored by git: never commit it.
+2.  To use your own project, replace the `firebaseConfig` object in `frontend/src/firebase.ts`. These web keys are public by design. What protects the data is `firestore.rules`.
+3.  Publish the rules and the index the History page needs:
     ```sh
-    cd backend
+    npx firebase-tools deploy --only firestore --project your-project-id
     ```
-2.  Install dependencies:
-    ```sh
-    npm install
-    ```
-3.  Create a `.env` file in the `backend/` directory and add your secret keys.
-    ```env
-    # Firebase
-    # (Your Firebase Admin SDK JSON key contents)
+    This replaces the rules the project has now, so compare them first.
 
-    # AI
-    GEMINI_API_KEY=your_gemini_api_key
+### 2\. Backend Setup
 
-    # API Security
-    JWT_SECRET=your_super_strong_jwt_secret_key
-    TOKEN_ENCRYPTION_KEY=your_32_character_aes_encryption_key
+```sh
+cd backend
+npm ci
+cp .env.example .env   # then fill it in, each value is explained in the file
+npm start
+```
 
-    # Google OAuth
-    YOUTUBE_CLIENT_ID=your_google_cloud_client_id
-    YOUTUBE_CLIENT_SECRET=your_google_cloud_client_secret
-    YOUTUBE_REDIRECT_URI=http://localhost:80/settings # Must match Google Cloud Console
-    ```
-4.  Run the backend server:
-    ```sh
-    node index.js
-    ```
-    The server will run on `http://localhost:3001`.
+The server runs on `http://localhost:3001`. It refuses to start without `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` and the service account key. Features whose keys are missing answer "not configured".
 
-### 2\. Frontend Setup
+Register the redirect address (`http://localhost/settings` by default) in both the Google Cloud Console and the Twitch developer console.
 
-1.  Navigate to the frontend directory:
-    ```sh
-    cd frontend
-    ```
-2.  Install dependencies:
-    ```sh
-    npm install
-    ```
-3.  Open `frontend/src/firebase.js` and replace the `firebaseConfig` object with your own project's configuration.
-4.  Create a `.env` file in the `frontend/` directory:
-    ```env
-    # Google OAuth Client ID for the *frontend*
-    VITE_YOUTUBE_CLIENT_ID=your_google_cloud_client_id
-    ```
-5.  Run the frontend dev server:
-    ```sh
-    npm run dev
-    ```
-    The server will run on `http://localhost:80`.
+**Stripe:** create a monthly price and put its id in `STRIPE_PRICE_ID`. Add a webhook to `https://your-domain/api/v1/stripe/webhook` with the events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. For local tests, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and run `stripe listen --forward-to localhost:3001/api/v1/stripe/webhook`.
 
-**Note:** The frontend is configured with a Vite proxy that automatically forwards all requests from `/api` to the backend at `http://localhost:3001`.
+### 3\. Frontend Setup
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+The app runs on `http://localhost` (port 80). Linux only lets administrators use that port. To use another one, run `npx next dev -p 3000`, set `CLIENT_URL=http://localhost:3000` and both redirect addresses in `backend/.env`, and register the new redirect address with Google and Twitch.
+
+Next.js forwards all requests from `/api` to the backend. If it is not on `http://localhost:3001`, set `BACKEND_URL` in `frontend/.env.local` (see `frontend/.env.example`) before building: the address is fixed at build time.
+
+### 4\. Tests
+
+```sh
+cd backend && npm test
+cd frontend && npm run typecheck && npm run lint && npm run build
+```
+
+The backend tests use fakes and call no live service. Set `FIRESTORE_EMULATOR_HOST` to run them against the Firestore emulator.
 
 -----
 
@@ -215,7 +203,9 @@ All routes are prefixed with `/api/v1` and (except for `/auth`) require a valid 
 | Method | Endpoint | Description | File |
 | :--- | :--- | :--- | :--- |
 | **POST** | `/auth/exchange` | Exchange a Firebase ID Token for a custom API JWT. | `auth.js` |
-| **POST** | `/auth/connect/youtube` | Connect a user's YouTube account via OAuth code. | `auth.js` |
+| **POST** | `/auth/connect/:platform/start` | Get the consent page address for `youtube` or `twitch`. | `auth.js` |
+| **POST** | `/auth/connect/:platform` | Finish the connection with the `code` and `state` that came back. | `auth.js` |
+| **DELETE** | `/auth/connect/:platform` | Disconnect the account and withdraw its permission. | `auth.js` |
 | **GET** | `/youtube/connections` | Get the connection status for YouTube, Twitch, etc. | `youtube.js` |
 | **GET** | `/youtube/analytics` | Fetch 30-day total analytics for the connected channel. | `youtube.js` |
 | **GET** | `/youtube/analytics/growth` | Fetch 30-day *daily* subscriber growth for charts. | `youtube.js` |
@@ -224,18 +214,34 @@ All routes are prefixed with `/api/v1` and (except for `/auth`) require a valid 
 | **POST** | `/profile` | Create a new, blank Creator Profile. | `profile.js` |
 | **PUT** | `/profile/:id` | Update a specific Creator Profile. | `profile.js` |
 | **DELETE** | `/profile/:id` | Delete a specific Creator Profile. | `profile.js` |
+| **GET** | `/twitch/analytics` | Followers and live status of the connected Twitch channel. | `twitch.js` |
+| **GET** | `/stripe/plan` | The user's plan and today's usage. | `stripe.js` |
+| **POST** | `/stripe/create-checkout-session` | Start a Pro subscription. | `stripe.js` |
+| **POST** | `/stripe/bypass` | Redeem the beta access code. | `stripe.js` |
+| **POST** | `/stripe/webhook` | Called by Stripe, checked by signature instead of a JWT. | `stripe-webhook.js` |
+| **POST** | `/feedback` | Mail a message to the owner. | `feedback.js` |
 | **POST** | `/generate` | **Core AI:** Generate content for a new game. | `generate.js` |
 | **POST** | `/ai/optimize` | **Optimize AI:** Get suggestions for an existing video. | `ai.js` |
 | **POST** | `/ai/discover/outliers` | **Discover AI:** Get "outlier" video ideas for a topic. | `ai.js` |
 | **POST** | `/ai/discover/keywords` | **Discover AI:** Get SEO keywords and intent for a topic. | `ai.js` |
-| **POST** | `/ai/discover/competitor` | **Discover AI:** Find content gaps for a competitor. | `ai.js` |
-| **POST** | `/ai/coach` | *(Planned)* Conversational AI mentor. | `ai.js` |
+| **POST** | `/ai/discover/competitor` | **Discover AI:** Find content gaps for a competitor (Pro). | `ai.js` |
+| **POST** | `/ai/coach` | Conversational AI mentor (Pro). | `ai.js` |
+| **GET** | `/ai/daily-idea` | One video idea per day, shared by all users. | `ai.js` |
+
+**Free plan:** 5 AI generations per day (generate, optimize, outliers and keywords count together, reset at midnight UTC) and 1 creator profile. **Pro:** no daily limit, any number of profiles, AI Coach and competitor analysis.
 
 -----
 
 ## 🗄️ Firestore Data Structure
 
 ```plaintext
+users/
+  └── {uid}
+      ├── isPro: true
+      ├── plan: "beta_tester" (only with a beta code)
+      ├── subscriptionId, subscriptionStatus, stripeCustomerId
+      └── usage: { date: "2025-11-12", count: 3 }
+
 creatorProfiles/
   └── {uid}/
       └── profiles/
@@ -249,7 +255,7 @@ creatorProfiles/
 
 connections/
   └── {uid}/
-      └── youtube/
+      └── youtube/ (and twitch/)
           └── tokens
               ├── channelId: "UC..."
               ├── channelName: "Creator Name"
@@ -278,6 +284,6 @@ history/
 3.  **Code Reviews:**
     PRs must be reviewed by one lead dev before merging.
 4.  **Environment:**
-    Copy `.env.example` → `.env.local` for frontend, `.env` for backend.
+    Copy `.env.example` → `.env.local` for frontend, `.env` for backend. Commit `package-lock.json` changes.
 5.  **Testing:**
-    Run unit tests via Jest (when added) before PR submission.
+    Run `npm test` in `backend/` before PR submission.

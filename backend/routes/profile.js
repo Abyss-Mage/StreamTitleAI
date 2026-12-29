@@ -2,100 +2,55 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../config/firebase');
+const { httpError } = require('../utils/httpError');
+const { getPlan, FREE_PROFILES } = require('../utils/plan');
+const { EMPTY_PROFILE, getProfilesCol, profileDoc, cleanProfile } = require('../utils/profile');
 
 // --- V3: Creator ProfileS API (Subcollection) ---
-
-// Helper function to get the profiles subcollection
-const getProfilesCol = (uid) => {
-  return db.collection('creatorProfiles').doc(uid).collection('profiles');
-}
 
 // GET /api/v1/profile
 // Get ALL profiles for the logged-in user
 router.get('/', async (req, res) => {
-  try {
-    const uid = req.user.uid;
-    const profilesCol = getProfilesCol(uid);
-    const snapshot = await profilesCol.get();
-
-    if (snapshot.empty) {
-      return res.json([]); // Return empty array if no profiles
-    }
-
-    const profiles = [];
-    snapshot.forEach(doc => {
-      profiles.push({ id: doc.id, ...doc.data() });
-    });
-
-    res.json(profiles);
-  } catch (error) {
-    console.error('Error fetching profiles:', error);
-    res.status(500).send('Failed to fetch profiles.');
-  }
+  const snapshot = await getProfilesCol(req.user.uid).get();
+  res.json(snapshot.docs.map((doc) => ({ ...EMPTY_PROFILE, ...doc.data(), id: doc.id })));
 });
 
 // POST /api/v1/profile
 // Create a NEW profile
 router.post('/', async (req, res) => {
-  try {
-    const uid = req.user.uid;
-    const profilesCol = getProfilesCol(uid);
-    
-    // Default data for a new profile
-    const profileData = {
-      name: req.body.name || "New Profile", // Allow naming the profile
-      tone: '',
-      voiceGuidelines: '',
-      bannedWords: [],
-      defaultCTAs: [],
-      logoUrl: '',
-    };
-    
-    const docRef = await profilesCol.add(profileData);
+  const { uid } = req.user;
+  const profileData = { ...EMPTY_PROFILE, ...cleanProfile(req.body) };
+  const { isPro } = await getPlan(uid);
+  const docRef = getProfilesCol(uid).doc();
 
-    res.json({ success: true, id: docRef.id, ...profileData });
-  } catch (error) {
-    console.error('Error creating profile:', error);
-    res.status(500).send('Failed to create profile.');
-  }
+  // Counting inside the transaction stops two quick clicks from both getting the last free place.
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(getProfilesCol(uid));
+    if (!isPro && existing.size >= FREE_PROFILES) {
+      throw httpError(402, `The free plan includes ${FREE_PROFILES} creator profile. Upgrade to Pro for more.`, 'upgrade');
+    }
+    tx.set(docRef, profileData);
+  });
+
+  res.json({ success: true, ...profileData, id: docRef.id });
 });
 
 // PUT /api/v1/profile/:id
 // Update a SPECIFIC profile
 router.put('/:id', async (req, res) => {
-  try {
-    const uid = req.user.uid;
-    const { id } = req.params;
-    const profileData = req.body;
-    
-    // Remove 'id' from data if it was sent in the body
-    delete profileData.id; 
-
-    const profileRef = getProfilesCol(uid).doc(id);
-    await profileRef.set(profileData, { merge: true });
-
-    res.json({ success: true, id: id, ...profileData });
-  } catch (error) {
-    console.error('Error saving profile:', error);
-    res.status(500).send('Failed to save profile.');
-  }
+  const profileRef = profileDoc(req.user.uid, req.params.id);
+  const profileData = cleanProfile(req.body);
+  // set() would create a profile under any id and so pass the plan's limit
+  if (!(await profileRef.get()).exists) throw httpError(404, 'Profile not found.');
+  if (Object.keys(profileData).length) await profileRef.update(profileData);
+  res.json({ success: true, ...profileData, id: req.params.id });
 });
 
 // DELETE /api/v1/profile/:id
 // Delete a SPECIFIC profile
 router.delete('/:id', async (req, res) => {
-  try {
-    const uid = req.user.uid;
-    const { id } = req.params;
-
-    const profileRef = getProfilesCol(uid).doc(id);
-    await profileRef.delete();
-
-    res.json({ success: true, message: 'Profile deleted.' });
-  } catch (error) {
-    console.error('Error deleting profile:', error);
-    res.status(500).send('Failed to delete profile.');
-  }
+  await profileDoc(req.user.uid, req.params.id).delete();
+  res.json({ success: true, message: 'Profile deleted.' });
 });
 
 module.exports = router;

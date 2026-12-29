@@ -60,6 +60,12 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
+  /* Visible keyboard focus: most fields and buttons remove the browser's own outline */
+  :focus-visible {
+    outline: 2px solid var(--primary-color) !important;
+    outline-offset: 2px;
+  }
+
   /* Fix for Select Dropdown Colors */
   select option {
     background-color: var(--bg-color);
@@ -98,5 +104,26 @@
   .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
+  }
+}
+
+/* The pages use light text colors meant for the dark theme. In the light theme they become dark text. */
+[data-theme='light'] :is(.text-slate-100, .text-slate-200, .text-slate-300),
+[data-theme='light'] .hover\:text-slate-100:hover,
+[data-theme='light'] .hover\:text-slate-200:hover {
+  color: var(--text-primary);
+}
+[data-theme='light'] :is(.text-slate-400, .text-slate-500) {
+  color: var(--text-secondary);
+}
+[data-theme='light'] .bg-slate-800 {
+  background-color: #e5e7eb;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

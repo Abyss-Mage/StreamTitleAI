@@ -1,94 +1,51 @@
 // backend/routes/generate.js
 const express = require('express');
 const router = express.Router();
-const axios = require('axios');
-const { db } = require('../config/firebase');
-const {
-  mainModel,
-  expanderModel,
-  systemPrompt,
-  expanderSystemPrompt
-} = require('../config/ai');
+const { askAI, askForJson, SHAPES, systemPrompt, expanderSystemPrompt } = require('../config/ai');
+const { httpError } = require('../utils/httpError');
+const { findGameFacts } = require('../utils/games');
+const { metered } = require('../utils/plan');
+const { getProfile } = require('../utils/profile');
 
-function createErrorResponse(inputName, message, originalQuery, prefs) {
-    return {
-        game: "Invalid Input",
-        platformTitle: "🎮 Error: Content Not Found",
-        platformDescription: `The input '${originalQuery}' could not be found.\n\nDetails: ${message}`,
-        platformTags: ["error"],
-        discordAnnouncement: `❌ Error: '${originalQuery}' not found.`,
-        thumbnail: { description: "Error", text_overlay: "ERROR", layers: [] },
-        preferences: { ...prefs, originalQuery: originalQuery }
-    };
-}
+const PREFERENCES = {
+  platform: ['YouTube', 'Twitch', 'Kick'],
+  language: ['English', 'Spanish', 'French', 'German'],
+  descriptionLength: ['Medium', 'Short', 'Long'],
+};
 
-router.post('/', async (req, res) => {
-    try {
-        const { 
-          gameName, 
-          platform = 'YouTube', 
-          language = 'English', 
-          descriptionLength = 'Medium',
-          profileId,
-          model // <-- 1. Get model from request
-        } = req.body;
-        
-        const uid = req.user.uid; 
-        const userPreferences = { platform, language, descriptionLength };
-        
-        if (!gameName) return res.status(400).json({ error: 'Game name is required' });
+router.post('/', metered(async (req, res) => {
+  const { gameName, profileId, model } = req.body;
+  if (typeof gameName !== 'string' || !gameName.trim() || gameName.length > 200) {
+    throw httpError(400, 'Please enter a game name of at most 200 characters.');
+  }
+  const preferences = {};
+  for (const [name, allowed] of Object.entries(PREFERENCES)) {
+    preferences[name] = req.body[name] ?? allowed[0];
+    if (!allowed.includes(preferences[name])) throw httpError(400, `Unknown ${name}.`);
+  }
 
-        // Fetch Profile
-        let creatorProfile = {};
-        if (profileId) {
-          try {
-            const doc = await db.collection('creatorProfiles').doc(uid).collection('profiles').doc(profileId).get();
-            if (doc.exists) creatorProfile = doc.data();
-          } catch (e) { console.error('Profile fetch error', e); }
-        }
+  const creatorProfile = await getProfile(req.user.uid, profileId);
 
-        // Name Expansion
-        let officialGameName = gameName;
-        try {
-            const chat = expanderModel.startChat({
-                history: [{ role: "user", parts: [{ text: expanderSystemPrompt }] }],
-                generationConfig: { maxOutputTokens: 100 },
-                model: model // <-- Pass model here too
-            });
-            const result = await chat.sendMessage(gameName);
-            const expandedName = result.response.text().trim();
-            if (expandedName.length > 0 && expandedName.length < 50) officialGameName = expandedName;
-        } catch (e) { console.error('Expansion error:', e.message); }
+  // Name Expansion: a nicety, so any failure falls back to what the user typed
+  let officialGameName = gameName.trim();
+  try {
+    const expanded = await askAI({
+      prompt: expanderSystemPrompt, messages: [{ role: 'user', content: officialGameName }], model, maxTokens: 100, timeout: 10000,
+    });
+    if (expanded.length < 50 && !expanded.includes('\n')) officialGameName = expanded;
+  } catch (error) {
+    if (error.status === 400) throw error; // unknown model
+  }
 
-        // Logic to fetch facts (Placeholder for brevity, keeps existing structure)
-        // In your actual file, keep your Steam/Modrinth/CurseForge logic here.
-        // We will assume factsForAI is generated or null.
-        let factsForAI = { source: "Direct Input", name: officialGameName }; 
-
-        // --- GENERATION ---
-        const chat = mainModel.startChat({
-            history: [{ role: "user", parts: [{ text: systemPrompt }] }],
-            generationConfig: { maxOutputTokens: 8192, temperature: 0.8 },
-            model: model // <-- 2. PASS MODEL TO CONFIG
-        });
-
-        const aiRequestPayload = { facts: factsForAI, preferences: userPreferences, creatorProfile };
-        const result = await chat.sendMessage(JSON.stringify(aiRequestPayload));
-        
-        // JSON Parsing Logic
-        const rawText = result.response.text();
-        const match = rawText.match(/\{[\s\S]*\}/);
-        if (!match) throw new Error("No valid JSON found.");
-        
-        const jsonResponse = JSON.parse(match[0]);
-        jsonResponse.preferences = { ...userPreferences, originalQuery: gameName };
-        
-        res.json(jsonResponse);
-
-    } catch (error) {
-        console.error('[StreamTitle.AI] Generate Error:', error);
-        res.status(500).json({ error: error.message || 'Generation failed.' });
-    }
-});
+  const result = await askForJson({
+    prompt: systemPrompt,
+    shape: SHAPES.generate,
+    input: { facts: await findGameFacts(officialGameName), preferences, creatorProfile },
+    model,
+    maxTokens: 8192,
+    temperature: 0.8,
+  });
+  res.json({ ...result, preferences: { ...preferences, originalQuery: gameName } });
+}));
 
 module.exports = router;

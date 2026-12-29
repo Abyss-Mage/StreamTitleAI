@@ -1,23 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import axios from 'axios';
+import { useEscape } from '@/lib/useEscape';
+import type { Video } from '@/types';
+import { api, errorMessage } from '@/lib/api';
 import { X, Zap, ArrowRight, Copy, AlertCircle, Check } from 'react-feather';
-
-// --- Types ---
-interface VideoSnippet {
-  title: string;
-  description: string;
-  thumbnails: {
-    medium: { url: string };
-    high: { url: string };
-  };
-}
-
-interface Video {
-  id: string;
-  snippet: VideoSnippet;
-}
 
 interface OptimizeResult {
   originalScore: number;
@@ -42,19 +29,18 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
   const [results, setResults] = useState<OptimizeResult | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
+  useEscape(onClose);
+
   const handleOptimize = async () => {
     setIsLoading(true);
     setError(null);
-    const token = localStorage.getItem('apiToken');
 
     try {
-      const response = await axios.post('/api/v1/ai/optimize', 
-        { videoDetails: video },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.post('/ai/optimize', 
+        { videoDetails: video });
       setResults(response.data);
-    } catch (err: any) {
-      setError("Failed to generate suggestions. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to generate suggestions. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -69,7 +55,8 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200" onClick={onClose}>
       <div 
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-surface border border-border backdrop-blur-xl rounded-2xl shadow-2xl flex flex-col animate-in slide-in-from-bottom-4 duration-300"
+        role="dialog" aria-modal="true" aria-label="Optimize video"
+        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-[var(--bg-color)] border border-border backdrop-blur-xl rounded-2xl shadow-2xl flex flex-col animate-in slide-in-from-bottom-4 duration-300"
         onClick={(e) => e.stopPropagation()}
       >
         
@@ -79,7 +66,7 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
             <img 
               src={video.snippet.thumbnails.medium.url} 
               alt="Thumbnail" 
-              className="w-32 aspect-video object-cover rounded-lg border border-border shadow-sm flex-shrink-0" 
+              className="w-20 sm:w-32 aspect-video object-cover rounded-lg border border-border shadow-sm flex-shrink-0" 
             />
             <div className="min-w-0">
               <h2 className="text-xl font-bold text-slate-100 truncate">Optimize Video</h2>
@@ -88,6 +75,8 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
           </div>
           <button 
             onClick={onClose}
+            aria-label="Close"
+            autoFocus
             className="p-2 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors"
           >
             <X size={24} />
@@ -95,7 +84,7 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
         </div>
 
         {/* Body */}
-        <div className="p-8 space-y-8">
+        <div className="p-4 md:p-8 space-y-8">
           {!results && !isLoading && (
             <div className="text-center py-12 space-y-6">
               <p className="text-lg text-slate-300 max-w-md mx-auto">
@@ -118,7 +107,7 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
           )}
           
           {error && (
-            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 flex items-center gap-3">
+            <div role="alert" className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 flex items-center gap-3">
               <AlertCircle size={20} /> {error}
             </div>
           )}
@@ -128,14 +117,14 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
               
               {/* Score Card */}
               <div className="bg-[var(--bg-input)] border border-border rounded-xl p-6 relative overflow-hidden">
-                <div className="absolute top-0 right-0 p-4">
+                <div className="mb-4 sm:mb-0 sm:absolute sm:top-0 sm:right-0 sm:p-4 w-fit">
                   <div className="flex items-center gap-2 bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white px-4 py-2 rounded-lg shadow-lg font-bold">
                     <span>{results.newScore}/100</span>
                     <span className="text-xs font-normal opacity-80 bg-black/20 px-1.5 py-0.5 rounded">Was {results.originalScore}</span>
                   </div>
                 </div>
                 <h4 className="text-lg font-bold text-slate-100 mb-2 flex items-center gap-2"><Zap size={18} className="text-yellow-400"/> AI Analysis</h4>
-                <p className="text-slate-300 pr-32">{results.overallSuggestion}</p>
+                <p className="text-slate-300 sm:pr-32">{results.overallSuggestion}</p>
               </div>
               
               {/* Comparison Item: Title */}
@@ -152,7 +141,7 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
                 label="Description" 
                 original={video.snippet.description} 
                 suggested={results.newDescription} 
-                onCopy={() => copyToClipboard(results.newDescription, 'desc')}
+                onCopy={() => copyToClipboard(formatText(results.newDescription), 'desc')}
                 isCopied={copied === 'desc'}
                 isTextArea
               />
@@ -185,8 +174,17 @@ export default function OptimizeModal({ video, onClose }: OptimizeModalProps) {
   );
 }
 
+interface SuggestionItemProps {
+  label: string;
+  original: string;
+  suggested: string;
+  onCopy: () => void;
+  isCopied: boolean;
+  isTextArea?: boolean;
+}
+
 // Sub-component for comparing fields
-function SuggestionItem({ label, original, suggested, onCopy, isCopied, isTextArea = false }: any) {
+function SuggestionItem({ label, original, suggested, onCopy, isCopied, isTextArea = false }: SuggestionItemProps) {
   return (
     <div className="space-y-3">
       <h4 className="font-bold text-slate-300">{label}</h4>
@@ -211,8 +209,9 @@ function SuggestionItem({ label, original, suggested, onCopy, isCopied, isTextAr
           </div>
           <button 
             onClick={onCopy}
-            className="absolute top-3 right-3 p-2 bg-black/40 hover:bg-primary text-slate-300 hover:text-white rounded-lg transition-all opacity-0 group-hover:opacity-100"
+            className="absolute top-3 right-3 p-2 bg-black/40 hover:bg-primary text-slate-300 hover:text-white rounded-lg transition-all md:opacity-0 focus:opacity-100 group-hover:opacity-100"
             title="Copy"
+            aria-label={`Copy ${label.toLowerCase()}`}
           >
             {isCopied ? <Check size={16} /> : <Copy size={16} />}
           </button>

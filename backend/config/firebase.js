@@ -1,14 +1,16 @@
 // backend/config/firebase.js
-const admin = require('firebase-admin');
+const { initializeApp, cert } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
-// Load the service account key you downloaded
-const serviceAccount = require('../serviceAccountKey.json');
+let serviceAccount;
+try {
+  // Load the service account key you downloaded
+  serviceAccount = require('../serviceAccountKey.json');
+} catch (error) {
+  throw new Error(`Could not load backend/serviceAccountKey.json (${error.code || 'invalid JSON'}). Download it from Firebase Console > Project settings > Service accounts.`);
+}
 
-// Initialize the app
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount)
-});
+const app = initializeApp({ credential: cert(serviceAccount) });
 
-const db = admin.firestore();
-
-module.exports = { admin, db };
+module.exports = { db: getFirestore(app), auth: getAuth(app), FieldValue };

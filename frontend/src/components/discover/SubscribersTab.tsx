@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import axios from 'axios';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from 'recharts';
-import { BarChart, AlertCircle } from 'react-feather';
+import Link from 'next/link';
 import { useAuth } from '@/components/AuthProvider';
+import { api, errorMessage } from '@/lib/api';
 
 export default function SubscribersTab() {
   const { user } = useAuth();
-  const [data, setData] = useState<any[]>([]);
+  const [data, setData] = useState<{ day: string; Gained: number; Lost: number; Net: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,21 +16,21 @@ export default function SubscribersTab() {
     const fetchData = async () => {
       if(!user) return;
       try {
-        const token = localStorage.getItem('apiToken');
-        const res = await axios.get('/api/v1/youtube/analytics/growth', { headers: { Authorization: `Bearer ${token}` } });
+        const res = await api.get('/youtube/analytics/growth');
         setData(res.data.growthData || []);
-      } catch(e) { setError("Failed to load growth data."); } finally { setLoading(false); }
+      } catch(e) { setError(errorMessage(e, 'Failed to load growth data. Please try again.')); } finally { setLoading(false); }
     };
     fetchData();
   }, [user]);
 
   if(loading) return <div className="h-64 flex items-center justify-center"><div className="w-8 h-8 border-4 border-violet-500 rounded-full animate-spin border-t-transparent"></div></div>;
-  if(data.length === 0) return <div className="text-center py-20 text-slate-500">No subscriber data found (Channel new or unconnected).</div>;
+  if(error) return <div role="alert" className="text-center py-20 text-slate-500">{error} <Link href="/settings" className="text-primary font-bold underline">Open Settings</Link></div>;
+  if(data.length === 0) return <div className="text-center py-20 text-slate-500">No subscriber data for the last 30 days yet.</div>;
 
   return (
     <div className="h-[400px] bg-surface border border-border rounded-xl p-6">
       <h3 className="text-lg font-bold text-slate-100 mb-6 text-center">Net Subscriber Growth (30 Days)</h3>
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="85%">
         <AreaChart data={data} margin={{ top: 5, right: 0, left: 0, bottom: 5 }}>
           <defs>
             <linearGradient id="colorNet" x1="0" y1="0" x2="0" y2="1">

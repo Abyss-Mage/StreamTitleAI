@@ -1,59 +1,71 @@
 'use client';
 
-import { useState } from 'react';
-import axios from 'axios';
-import { Check, Zap, Star, Key, AlertCircle } from 'react-feather';
+import { useState, useEffect } from 'react';
+import { Check, Zap, Star, Key } from 'react-feather';
 import { useAuth } from '@/components/AuthProvider';
+import { api, errorMessage } from '@/lib/api';
+
+interface Plan {
+  isPro: boolean;
+  isBetaTester: boolean;
+  generationsUsedToday: number;
+  dailyGenerationLimit: number | null;
+}
 
 export default function PricingPage() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [bypassCode, setBypassCode] = useState('');
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Replace with your actual Stripe Price ID
-  const STRIPE_PRICE_ID = "price_1Qxxxxxxxxxxxxxxx"; 
+  useEffect(() => {
+    if (!user) return;
+    api.get('/stripe/plan').then(({ data }) => setPlan(data)).catch(console.error);
+  }, [user]);
 
   const handleSubscribe = async () => {
     setLoading(true);
+    setMessage(null);
     try {
-      const token = localStorage.getItem('apiToken');
-      const { data } = await axios.post('/api/v1/stripe/create-checkout-session', 
-        { priceId: STRIPE_PRICE_ID },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const { data } = await api.post('/stripe/create-checkout-session');
       // Redirect to Stripe
       window.location.href = data.url;
     } catch (error) {
-      console.error("Checkout failed", error);
-      alert("Failed to start checkout.");
+      setMessage({ ok: false, text: errorMessage(error, 'Could not start the checkout. Please try again.') });
       setLoading(false);
     }
   };
 
   const handleBypass = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bypassCode) return;
     setLoading(true);
+    setMessage(null);
     try {
-      const token = localStorage.getItem('apiToken');
-      await axios.post('/api/v1/stripe/bypass', 
-        { code: bypassCode },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      alert("Beta Tester Access Granted! Refreshing...");
-      window.location.reload();
-    } catch (err) {
-      alert("Invalid Code.");
+      await api.post('/stripe/bypass', { code: bypassCode.trim() });
+      const { data } = await api.get('/stripe/plan');
+      setPlan(data);
+      setBypassCode('');
+      setMessage({ ok: true, text: 'Beta access granted. All Pro features are unlocked.' });
+    } catch (error) {
+      setMessage({ ok: false, text: errorMessage(error, 'Could not check the code. Please try again.') });
+    } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-12 animate-in fade-in duration-500 pb-20">
-      <div className="text-center mb-16">
+    <div className="max-w-5xl mx-auto py-4 md:py-12 animate-in fade-in duration-500 pb-20">
+      <div className="text-center mb-8 md:mb-16">
         <h1 className="text-4xl font-extrabold text-slate-100 mb-4">Upgrade Your Content Game</h1>
         <p className="text-xl text-slate-400">Unlock the full power of AI optimization and coaching.</p>
       </div>
+
+      {message && (
+        <p role="alert" className={`max-w-4xl mx-auto mb-8 p-4 rounded-xl text-center ${message.ok ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'}`}>
+          {message.text}
+        </p>
+      )}
 
       <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
         
@@ -71,9 +83,11 @@ export default function PricingPage() {
             <li className="flex items-center gap-3 text-slate-300"><Check size={20} className="text-green-400" /> 1 Creator Profile</li>
           </ul>
 
-          <button className="w-full py-4 rounded-xl border border-border bg-[var(--bg-input)] text-slate-300 font-bold cursor-not-allowed opacity-50">
-            Current Plan
-          </button>
+          {plan && !plan.isPro && (
+            <p className="w-full py-4 rounded-xl border border-border bg-[var(--bg-input)] text-slate-300 font-bold text-center">
+              Current plan: {plan.generationsUsedToday} of {plan.dailyGenerationLimit} used today
+            </p>
+          )}
         </div>
 
         {/* Pro Plan */}
@@ -86,21 +100,21 @@ export default function PricingPage() {
             </span>
           </div>
           <h2 className="text-3xl font-bold text-slate-100 mb-2">$19<span className="text-lg text-slate-400 font-normal">/month</span></h2>
-          <p className="text-violet-200 mb-8">For serious creators.</p>
+          <p className="text-slate-400 mb-8">For serious creators.</p>
           
           <ul className="space-y-4 flex-1 mb-8">
-            <li className="flex items-center gap-3 text-white"><Check size={20} className="text-violet-400" /> <strong>Unlimited</strong> Generations</li>
-            <li className="flex items-center gap-3 text-white"><Check size={20} className="text-violet-400" /> <strong>AI Coach</strong> Access</li>
-            <li className="flex items-center gap-3 text-white"><Check size={20} className="text-violet-400" /> Competitor Analysis</li>
-            <li className="flex items-center gap-3 text-white"><Check size={20} className="text-violet-400" /> Unlimited Profiles</li>
+            <li className="flex items-center gap-3 text-slate-100"><Check size={20} className="text-violet-400" /> <strong>Unlimited</strong> Generations</li>
+            <li className="flex items-center gap-3 text-slate-100"><Check size={20} className="text-violet-400" /> <strong>AI Coach</strong> Access</li>
+            <li className="flex items-center gap-3 text-slate-100"><Check size={20} className="text-violet-400" /> Competitor Analysis</li>
+            <li className="flex items-center gap-3 text-slate-100"><Check size={20} className="text-violet-400" /> Unlimited Profiles</li>
           </ul>
 
           <button 
             onClick={handleSubscribe}
-            disabled={loading}
-            className="w-full py-4 rounded-xl bg-white text-violet-900 font-bold hover:bg-slate-200 transition-colors flex items-center justify-center gap-2"
+            disabled={loading || plan?.isPro}
+            className="w-full py-4 rounded-xl bg-white text-violet-900 font-bold hover:bg-slate-200 transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {loading ? "Redirecting..." : "Upgrade Now"} <Zap size={20} fill="currentColor" />
+            {plan?.isPro ? (plan.isBetaTester ? 'Active: Beta Tester' : 'Current Plan') : loading ? 'Please wait...' : 'Upgrade Now'} <Zap size={20} fill="currentColor" />
           </button>
         </div>
 
@@ -115,6 +129,7 @@ export default function PricingPage() {
           <div className="relative flex-1">
             <input 
               type="text" 
+              aria-label="Beta tester code"
               value={bypassCode}
               onChange={(e) => setBypassCode(e.target.value)}
               placeholder="Enter Code" 

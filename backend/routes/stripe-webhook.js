@@ -1,51 +1,35 @@
 const express = require('express');
 const router = express.Router();
-const { db, admin } = require('../config/firebase');
+const { stripe } = require('../config/stripe');
+const { syncSubscription } = require('../utils/subscription');
 
-// Load env explicitly if needed
-if (!process.env.STRIPE_SECRET_KEY) require('dotenv').config();
-
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
-const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET; // We will get this soon
+const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
 router.post('/', async (req, res) => {
-  const sig = req.headers['stripe-signature'];
-  let event;
-
-  try {
-    // Verify the event came from Stripe
-    event = stripe.webhooks.constructEvent(req.body, sig, endpointSecret);
-  } catch (err) {
-    console.error(`Webhook Error: ${err.message}`);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+  if (!stripe || !endpointSecret) {
+    console.error('[Stripe] Webhook received, but STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET is not set.');
+    return res.status(503).send('Payments are not configured.');
   }
 
-  // Handle the event
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object;
-    
-    // 1. Get User ID from the metadata we sent during checkout
-    const uid = session.metadata.uid;
-    const subscriptionId = session.subscription;
+  let event;
+  try {
+    // Verify the event came from Stripe
+    event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], endpointSecret);
+  } catch (err) {
+    console.error(`Webhook Error: ${err.message}`);
+    return res.status(400).send('Webhook signature check failed.');
+  }
 
-    console.log(`[Stripe] Payment success for User ${uid}. Sub ID: ${subscriptionId}`);
-
-    try {
-      // 2. Update Firebase User Document
-      // We store this in a 'subscriptions' collection or directly on the user profile
-      // Let's put it on the user's main profile for easy access
-      await db.collection('users').doc(uid).set({
-        isPro: true,
-        subscriptionId: subscriptionId,
-        subscriptionStatus: 'active',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      console.log(`[Stripe] User ${uid} upgraded to PRO.`);
-    } catch (err) {
-      console.error('[Stripe] Database update failed:', err);
-      return res.status(500).send('Database Error');
+  const object = event.data.object;
+  try {
+    if (event.type === 'checkout.session.completed') {
+      if (object.subscription) await syncSubscription(object.subscription, object.metadata?.uid);
+    } else if (event.type.startsWith('customer.subscription.')) {
+      await syncSubscription(object.id, object.metadata?.uid);
     }
+  } catch (err) {
+    console.error(`[Stripe] ${event.type} ${event.id} failed:`, err.message);
+    return res.status(500).send('Could not process the event.'); // Stripe sends it again later
   }
 
   // Return a 200 response to acknowledge receipt of the event
